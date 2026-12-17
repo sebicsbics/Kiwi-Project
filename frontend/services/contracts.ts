@@ -146,6 +146,8 @@ async function rpcVoid(fn: string, args: Record<string, unknown>): Promise<void>
 }
 
 export const confirmShipment = (id: string) => rpcVoid('confirm_shipment', { p_id: id });
+/** Undoes the join before paying: the caller loses access and the seller gets a new code. */
+export const leaveContract = (id: string) => rpcVoid('leave_contract', { p_id: id });
 export const confirmReceipt = (id: string) => rpcVoid('confirm_receipt', { p_id: id });
 
 export async function openDispute(id: string, reason: string): Promise<void> {

@@ -8,6 +8,7 @@ export function contractActions(role: Role, status: ContractStatus) {
   const buyer = role === 'buyer';
   return {
     pay: buyer && status === 'joined',
+    leave: buyer && status === 'joined',
     ship: !buyer && status === 'funded',
     receive: buyer && status === 'shipped',
     release: buyer && status === 'received',

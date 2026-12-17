@@ -41,7 +41,7 @@ export default function ScanOrEnterCodeScreen() {
     }
     Alert.alert(
       'Unirte como comprador',
-      'Al continuar quedarás registrado como el comprador de este producto y no podrás salir del contrato. ¿Deseas continuar?',
+      'Al continuar quedarás registrado como el comprador de este producto. Podrás salir del contrato mientras no hayas pagado. ¿Deseas continuar?',
       [
         { text: 'Cancelar', style: 'cancel', onPress: release },
         {

@@ -21,11 +21,13 @@ const formatDate = (dateString: string): string => {
   return date.toLocaleDateString('es-BO', { day: 'numeric', month: 'short' });
 };
 
-// Types come from notify_on_event (migration 06).
+// Types come from notify_on_event (migrations 06 and 08).
 const getNotificationStyle = (type: string): { icon: string; color: string } => {
   switch (type) {
     case 'joined':
       return { icon: '🤝', color: 'bg-blue-500' };
+    case 'left':
+      return { icon: '👋', color: 'bg-gray-500' };
     case 'funded':
       return { icon: '🔒', color: 'bg-blue-500' };
     case 'shipped':

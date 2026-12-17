@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 
-// Types written by notify_on_event (migration 06).
-export type NotificationType = 'joined' | 'funded' | 'shipped' | 'received' | 'completed' | 'disputed' | 'refunded';
+// Types written by notify_on_event (migrations 06 and 08).
+export type NotificationType = 'joined' | 'left' | 'funded' | 'shipped' | 'received' | 'completed' | 'disputed' | 'refunded';
 
 export interface Notification {
   id: number;

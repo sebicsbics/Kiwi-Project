@@ -4,7 +4,7 @@ import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Button, Input } from '@/components/ui';
 import {
-  getContract, subscribeToContracts, confirmShipment, confirmReceipt, openDispute, releaseFunds,
+  getContract, subscribeToContracts, confirmShipment, confirmReceipt, leaveContract, openDispute, releaseFunds,
   ContractServiceError, type Contract,
 } from '@/services/contracts';
 import { useSingleFlight } from '@/lib/singleFlight';
@@ -128,7 +128,10 @@ export default function ContractTrackingScreen() {
       setError(null);
       setUnverified(false);
     } catch (err) {
-      if (request === latest.current) setError(err instanceof ContractServiceError ? err.message : 'No se pudo cargar el contrato');
+      if (request !== latest.current) return;
+      setError(err instanceof ContractServiceError ? err.message : 'No se pudo cargar el contrato');
+      // Access lost (e.g. a leave whose reply never arrived): stop showing a contract that is no longer ours.
+      if (err instanceof ContractServiceError && err.code === 'P0002') setLoaded(null);
     }
   }, [contractId]);
 
@@ -141,24 +144,25 @@ export default function ContractTrackingScreen() {
   );
 
   // After any outcome (even an error) refetch: the server decides the state.
-  const run = (action: () => Promise<void>) =>
+  const run = (action: () => Promise<void>, onSuccess: () => unknown = load) =>
     flight(async () => {
       setIsProcessing(true);
       try {
         await action();
+        await onSuccess();
       } catch (err) {
         if (outcomeUnknown(err instanceof ContractServiceError ? err.code : undefined)) setUnverified(true);
         Alert.alert('Error', err instanceof ContractServiceError ? err.message : 'Ocurrió un error. Inténtalo de nuevo.');
-      } finally {
         await load();
+      } finally {
         setIsProcessing(false);
       }
     });
 
-  const confirmThen = (title: string, message: string, action: () => Promise<void>, ok = 'Confirmar') =>
+  const confirmThen = (title: string, message: string, action: () => Promise<void>, ok = 'Confirmar', onSuccess?: () => unknown) =>
     Alert.alert(title, message, [
       { text: 'Cancelar', style: 'cancel' },
-      { text: ok, onPress: () => run(action) },
+      { text: ok, onPress: () => run(action, onSuccess) },
     ]);
 
   const submitDispute = () => {
@@ -196,7 +200,7 @@ export default function ContractTrackingScreen() {
   }
 
   const can = unverified
-    ? { pay: false, ship: false, receive: false, release: false, dispute: false }
+    ? { pay: false, leave: false, ship: false, receive: false, release: false, dispute: false }
     : contractActions(contract.my_role, contract.status);
   const steps = timelineStates(contract.status);
   const status = statusInfo(contract.status);
@@ -285,6 +289,26 @@ export default function ContractTrackingScreen() {
               className="w-full bg-[#1A3044]"
             >
               Realizar pago simulado
+            </Button>
+          )}
+
+          {can.leave && (
+            <Button
+              variant="outline"
+              size="lg"
+              onPress={() =>
+                confirmThen(
+                  'Salir del contrato',
+                  'Dejarás de ver este contrato y el vendedor podrá ofrecerlo a otra persona. Para volver necesitarás un código nuevo.',
+                  () => leaveContract(contract.id),
+                  'Salir',
+                  () => router.dismissTo('/home')
+                )
+              }
+              disabled={isProcessing}
+              className="w-full"
+            >
+              Salir del contrato
             </Button>
           )}
 
