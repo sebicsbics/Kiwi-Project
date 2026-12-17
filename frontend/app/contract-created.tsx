@@ -7,7 +7,7 @@ import { Button } from '@/components/ui';
 
 export default function ContractCreatedScreen() {
   const params = useLocalSearchParams();
-  const { contractId, accessCode, qrData } = params;
+  const { contractId, accessCode } = params;
 
   const handleCopyCode = async () => {
     await Clipboard.setStringAsync(accessCode as string);
@@ -17,7 +17,7 @@ export default function ContractCreatedScreen() {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Mira este producto en Kiwi!\n\nCódigo: ${accessCode}\nLink: ${qrData}`,
+        message: `Mira este producto en Kiwi!\n\nCódigo: ${accessCode}`,
         title: 'Compartir producto',
       });
     } catch (error) {
@@ -42,7 +42,7 @@ export default function ContractCreatedScreen() {
           <Text className="text-xl font-semibold text-gray-900">
             ¡Contrato Creado!
           </Text>
-          <Pressable onPress={handleClose} className="w-10 h-10 items-center justify-center">
+          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" onPress={handleClose} className="w-10 h-10 items-center justify-center">
             <X size={24} color="#1A3044" strokeWidth={2} />
           </Pressable>
         </View>
@@ -71,7 +71,7 @@ export default function ContractCreatedScreen() {
             
             <View className="bg-white p-4 rounded-xl">
               <QRCode
-                value={qrData as string}
+                value={accessCode as string}
                 size={200}
                 backgroundColor="white"
                 color="black"
@@ -79,7 +79,7 @@ export default function ContractCreatedScreen() {
             </View>
 
             <Text className="text-sm text-gray-600 mt-4 text-center">
-              Los compradores pueden escanear este código para ver tu producto
+              Los compradores pueden escanear este código para unirse a tu contrato
             </Text>
           </View>
         </View>

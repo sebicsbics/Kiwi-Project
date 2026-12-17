@@ -1,81 +1,69 @@
 import { View, Text, Pressable, Alert, ActivityIndicator } from 'react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, QrCode, Search } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Button, Input } from '@/components/ui';
-import { contractsService } from '@/services/contracts';
-
-// Utility function to extract code or ID from various formats
-function extractCodeOrId(input: string): { type: 'code' | 'id'; value: string } {
-  const trimmedInput = input.trim();
-  
-  // Check if it's a deep link format
-  if (trimmedInput.startsWith('kiwiapp://product/')) {
-    const id = trimmedInput.split('kiwiapp://product/')[1];
-    return { type: 'id', value: id };
-  }
-  
-  // Check if it's a numeric ID
-  if (/^\d+$/.test(trimmedInput)) {
-    return { type: 'id', value: trimmedInput };
-  }
-  
-  // Otherwise, assume it's an access code
-  return { type: 'code', value: trimmedInput.toUpperCase() };
-}
+import { joinContract, ContractServiceError } from '@/services/contracts';
+import { parseAccessCode } from '@/utils/accessCode';
 
 export default function ScanOrEnterCodeScreen() {
   const [scanMode, setScanMode] = useState<'qr' | 'manual'>('manual');
   const [manualCode, setManualCode] = useState('');
   const [permission, requestPermission] = useCameraPermissions();
-  const [hasScanned, setHasScanned] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  // The camera fires onBarcodeScanned continuously: this ref lets exactly one join flow run at a time.
+  const busy = useRef(false);
+  // The camera keeps seeing the same QR after cancel/error: ignore a repeat of the last handled scan (each bad code costs a lockout attempt).
+  const lastScan = useRef<string | null>(null);
+  const navigation = useNavigation();
 
-  const handleQRCodeScanned = async ({ data }: { data: string }) => {
-    if (hasScanned) return;
-    
-    setHasScanned(true);
-    setIsSearching(true);
-    
-    try {
-      // Always navigate directly - buyer assignment happens in the detail view
-      const extracted = extractCodeOrId(data);
-      router.push(`/product/${extracted.value}`);
-    } catch (error: any) {
-      console.error('Error processing QR code:', error);
-      Alert.alert('Error', 'Código QR inválido');
-      setHasScanned(false);
-    } finally {
-      setIsSearching(false);
-    }
+  useEffect(() => {
+    lastScan.current = null; // switching mode lets the user retry the same QR on purpose
+  }, [scanMode]);
+
+  const release = () => {
+    busy.current = false;
+    setIsSearching(false);
   };
 
-  const handleManualSearch = async () => {
-    if (!manualCode.trim()) {
-      Alert.alert('Error', 'Por favor ingresa un código o link');
+  const showError = (title: string, message: string) =>
+    Alert.alert(title, message, [{ text: 'OK', onPress: release }], { cancelable: true, onDismiss: release });
+
+  // No lookup before joining (the server forbids it), so ask for consent first.
+  const confirmAndJoin = (raw: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    const code = parseAccessCode(raw);
+    if (!code) {
+      showError('Código no válido', 'El código tiene 10 caracteres entre letras y números. Revísalo e inténtalo de nuevo.');
       return;
     }
-
-    setIsSearching(true);
-
-    try {
-      const extracted = extractCodeOrId(manualCode);
-      
-      if (extracted.type === 'id') {
-        // Direct navigation by ID - buyer assignment happens in detail view
-        router.push(`/product/${extracted.value}`);
-      } else {
-        // Lookup by access code first to get the ID
-        const contract = await contractsService.lookupContract(extracted.value);
-        router.push(`/product/${contract.id}`);
-      }
-    } catch (error: any) {
-      console.error('Error looking up contract:', error);
-      Alert.alert('Error', error.message || 'No se pudo encontrar el contrato');
-    } finally {
-      setIsSearching(false);
-    }
+    Alert.alert(
+      'Unirte como comprador',
+      'Al continuar quedarás registrado como el comprador de este producto y no podrás salir del contrato. ¿Deseas continuar?',
+      [
+        { text: 'Cancelar', style: 'cancel', onPress: release },
+        {
+          text: 'Unirme',
+          onPress: async () => {
+            setIsSearching(true);
+            try {
+              const id = await joinContract(code);
+              if (navigation.isFocused()) router.replace(`/product/${id}`);
+            } catch (error) {
+              if (error instanceof ContractServiceError && error.code === 'network') {
+                // The join may have been committed with the response lost; a retry would then say invalid_code.
+                showError('Sin conexión', 'No pudimos confirmar la respuesta. Si te uniste, verás el producto en Inicio.');
+              } else {
+                showError('Error', error instanceof ContractServiceError ? error.message : 'Ocurrió un error. Inténtalo de nuevo.');
+              }
+            }
+          },
+        },
+      ],
+      { cancelable: true, onDismiss: release }
+    );
   };
 
   const handleScanModeToggle = async () => {
@@ -92,7 +80,6 @@ export default function ScanOrEnterCodeScreen() {
         }
       }
       setScanMode('qr');
-      setHasScanned(false);
     } else {
       setScanMode('manual');
     }
@@ -104,13 +91,15 @@ export default function ScanOrEnterCodeScreen() {
       <View className="pt-12 px-4 pb-4 border-b border-gray-200">
         <View className="flex-row items-center">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
             onPress={() => router.back()}
             className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3"
           >
             <ArrowLeft size={24} color="#1A3044" strokeWidth={2} />
           </Pressable>
           <Text className="text-xl font-bold text-gray-900">
-            Buscar producto
+            Unirme a un producto
           </Text>
         </View>
       </View>
@@ -176,7 +165,11 @@ export default function ScanOrEnterCodeScreen() {
                 <CameraView
                   style={{ flex: 1 }}
                   facing="back"
-                  onBarcodeScanned={handleQRCodeScanned}
+                  onBarcodeScanned={({ data }) => {
+                    if (busy.current || data === lastScan.current) return;
+                    lastScan.current = data;
+                    confirmAndJoin(data);
+                  }}
                   barcodeScannerSettings={{
                     barcodeTypes: ['qr'],
                   }}
@@ -185,6 +178,11 @@ export default function ScanOrEnterCodeScreen() {
                   <View className="flex-1 items-center justify-center">
                     <View className="w-64 h-64 border-4 border-white rounded-3xl" />
                   </View>
+                  {isSearching && (
+                    <View className="absolute inset-0 items-center justify-center bg-black/50">
+                      <ActivityIndicator size="large" color="#FFFFFF" />
+                    </View>
+                  )}
                 </CameraView>
               ) : (
                 <View className="flex-1 items-center justify-center p-6">
@@ -211,11 +209,11 @@ export default function ScanOrEnterCodeScreen() {
         {scanMode === 'manual' && (
           <View className="flex-1">
             <Text className="text-base text-gray-600 mb-4">
-              Ingresa el código del producto o el link completo
+              Ingresa el código de acceso que te compartió el vendedor
             </Text>
 
             <Input
-              placeholder="Ej: AX99KL o kiwiapp://product/12345"
+              placeholder="Ej: AX99KL23MN"
               value={manualCode}
               onChangeText={setManualCode}
               className="mb-4"
@@ -227,29 +225,20 @@ export default function ScanOrEnterCodeScreen() {
             <Button
               variant="primary"
               size="lg"
-              onPress={handleManualSearch}
+              onPress={() => confirmAndJoin(manualCode)}
               className="w-full"
               disabled={isSearching}
             >
               {isSearching ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                'Buscar producto'
+                'Unirme al producto'
               )}
             </Button>
 
             <View className="mt-6 p-4 bg-gray-50 rounded-xl">
-              <Text className="text-sm text-gray-600 mb-2">
-                💡 <Text className="font-semibold">Formatos aceptados:</Text>
-              </Text>
-              <Text className="text-sm text-gray-600 ml-4">
-                • Código de acceso: AX99KL
-              </Text>
-              <Text className="text-sm text-gray-600 ml-4">
-                • ID directo: 12345
-              </Text>
-              <Text className="text-sm text-gray-600 ml-4">
-                • Link interno: kiwiapp://product/12345
+              <Text className="text-sm text-gray-600">
+                💡 El código tiene 10 caracteres entre letras y números, por ejemplo AX99KL23MN. Tras 5 intentos fallidos deberás esperar 15 minutos.
               </Text>
             </View>
 

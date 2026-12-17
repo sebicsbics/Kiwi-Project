@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { ArrowLeft, Download, CheckCircle2 } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Button } from '@/components/ui';
-import { contractsService, type Contract, type Payment } from '@/services/contracts';
+import { contractsService, type Contract, type Payment } from '@/services/legacyContracts';
 import { storage } from '@/utils/storage';
 import { Paths, File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';

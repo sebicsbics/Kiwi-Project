@@ -1,23 +1,20 @@
 import { View, Text, ScrollView, Pressable, Image, Alert, ActivityIndicator } from 'react-native';
 import { useState } from 'react';
 import { ArrowLeft, ImagePlus, ChevronDown, MapPin } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Input, Button } from '@/components/ui';
+import { Input } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
-import { contractsService } from '@/services/contracts';
-import { storage } from '@/utils/storage';
-
-const CONDITIONS = [
-  'Nuevo',
-  'Usado - como nuevo',
-  'Usado - buen estado',
-  'Usado - aceptable',
-];
+import { publishContract, ContractServiceError } from '@/services/contracts';
+import { CONDITION_LABELS, conditionToEnum } from '@/utils/conditions';
+import { parseToCents } from '@/utils/money';
+import { useSingleFlight } from '@/lib/singleFlight';
 
 export default function CreateListingScreen() {
   const { user } = useAuth();
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const singleFlight = useSingleFlight();
+  const navigation = useNavigation();
   const [title, setTitle] = useState('');
   const [price, setPrice] = useState('');
   const [condition, setCondition] = useState('');
@@ -39,8 +36,7 @@ export default function CreateListingScreen() {
     });
 
     if (!result.canceled) {
-      const newPhotos = result.assets.map((asset) => asset.uri);
-      setPhotos([...photos, ...newPhotos]);
+      setPhotos([...photos, ...result.assets]);
     }
   };
 
@@ -48,65 +44,55 @@ export default function CreateListingScreen() {
     setPhotos(photos.filter((_, i) => i !== index));
   };
 
-  const handlePublish = async () => {
-    if (!title || !price || !condition) {
-      Alert.alert('Campos requeridos', 'Por favor completa todos los campos obligatorios');
-      return;
-    }
-
-    if (photos.length === 0) {
-      Alert.alert('Fotos requeridas', 'Por favor agrega al menos una foto del producto');
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      const token = await storage.getAccessToken();
-      if (!token) {
-        Alert.alert('Error', 'Debes iniciar sesión para crear un contrato');
-        router.replace('/login');
+  const handlePublish = () =>
+    singleFlight(async () => {
+      const cleanTitle = title.trim();
+      const cents = parseToCents(price);
+      const conditionEnum = conditionToEnum(condition);
+      if (!cleanTitle || !price || !conditionEnum) {
+        Alert.alert('Campos requeridos', 'Por favor completa todos los campos obligatorios');
         return;
       }
+      if (cleanTitle.length < 3 || cleanTitle.length > 120) {
+        Alert.alert('Título no válido', 'El título debe tener entre 3 y 120 caracteres');
+        return;
+      }
+      if (cents === null) {
+        Alert.alert('Precio no válido', 'Ingresa un precio mayor a cero, por ejemplo 150 o 150.50');
+        return;
+      }
+      if (description.length > 4000) {
+        Alert.alert('Descripción muy larga', 'La descripción admite hasta 4000 caracteres');
+        return;
+      }
+      if (photos.length === 0) {
+        Alert.alert('Fotos requeridas', 'Por favor agrega al menos una foto del producto');
+        return;
+      }
+      if (!user) return;
 
-      // Prepare photos data
-      const photosData = photos.map((uri, index) => ({
-        uri,
-        name: `photo_${index}.jpg`,
-        type: 'image/jpeg',
-      }));
-
-      // Create contract
-      const response = await contractsService.createContract(
-        {
-          title,
-          price,
-          condition,
+      setIsLoading(true);
+      try {
+        const contract = await publishContract(user.id, {
+          title: cleanTitle,
           description,
-          photos: photosData,
-        },
-        token
-      );
-
-      // Navigate to success screen with contract data
-      router.replace({
-        pathname: '/contract-created',
-        params: {
-          contractId: response.contract.id.toString(),
-          accessCode: response.contract.access_code,
-          qrData: response.contract.qr_code_data,
-        },
-      });
-    } catch (error: any) {
-      console.error('Error creating contract:', error);
-      Alert.alert(
-        'Error',
-        error.message || 'No se pudo crear el contrato. Intenta nuevamente.'
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
+          priceCents: cents,
+          condition: conditionEnum,
+          photos,
+        });
+        // The contract is already published; if the user left meanwhile it still shows in Inicio.
+        if (navigation.isFocused()) {
+          router.replace({
+            pathname: '/contract-created',
+            params: { contractId: contract.id, accessCode: contract.access_code },
+          });
+        }
+      } catch (error) {
+        Alert.alert('Error', error instanceof ContractServiceError ? error.message : 'Ocurrió un error. Inténtalo de nuevo.');
+      } finally {
+        setIsLoading(false);
+      }
+    });
 
   return (
     <View className="flex-1 bg-white">
@@ -114,6 +100,8 @@ export default function CreateListingScreen() {
       <View className="pt-12 px-4 pb-4 border-b border-gray-200">
         <View className="flex-row items-center justify-between">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
             onPress={() => router.back()}
             className="p-2"
           >
@@ -122,7 +110,7 @@ export default function CreateListingScreen() {
           <Text className="text-xl font-semibold text-gray-900">
             New listing
           </Text>
-          <Pressable onPress={handlePublish} disabled={isLoading}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Publicar" onPress={handlePublish} disabled={isLoading}>
             {isLoading ? (
               <ActivityIndicator size="small" color="#00B4D8" />
             ) : (
@@ -154,6 +142,8 @@ export default function CreateListingScreen() {
         {/* Add Photos Section */}
         <View className="px-4 py-6 items-center">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Agregar fotos"
             onPress={pickImage}
             className="w-24 h-24 rounded-full bg-gray-100 items-center justify-center mb-3"
           >
@@ -163,7 +153,7 @@ export default function CreateListingScreen() {
             Add photos
           </Text>
           <Text className="text-sm text-gray-600 text-center">
-            Photos: {photos.length}/10 · Choose your listing's main photo first.
+            Photos: {photos.length}/10 · Choose your listing&apos;s main photo first.
           </Text>
 
           {/* Photo Grid */}
@@ -171,12 +161,14 @@ export default function CreateListingScreen() {
             <View className="w-full mt-4 flex-row flex-wrap gap-2">
               {photos.map((photo, index) => (
                 <Pressable
-                  key={index}
+                  key={`${photo.uri}-${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quitar foto ${index + 1}`}
                   onPress={() => removePhoto(index)}
                   className="relative"
                 >
                   <Image
-                    source={{ uri: photo }}
+                    source={{ uri: photo.uri }}
                     className="w-20 h-20 rounded-lg"
                   />
                   <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 items-center justify-center">
@@ -224,7 +216,7 @@ export default function CreateListingScreen() {
           {/* Condition Options */}
           {showConditionPicker && (
             <View className="border border-gray-200 rounded-lg overflow-hidden">
-              {CONDITIONS.map((cond) => (
+              {CONDITION_LABELS.map((cond) => (
                 <Pressable
                   key={cond}
                   onPress={() => {
