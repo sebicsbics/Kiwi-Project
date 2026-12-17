@@ -1,6 +1,7 @@
 begin;
 \ir ../_helpers.psql
 select plan(14);
+delete from public.notifications; -- local data would skew the counts below; rolled back at the end
 
 select pg_temp.create_test_user('seller') as s \gset
 select pg_temp.create_test_user('buyer') as b \gset
