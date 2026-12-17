@@ -1,6 +1,7 @@
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
+import { Text } from '@/components/ui';
 import { notificationsService } from '@/services/notifications';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -38,8 +39,8 @@ export function NotificationBadge() {
   if (unreadCount === 0) return null;
 
   return (
-    <View className="absolute -top-1 -right-1 bg-red-500 rounded-full min-w-5 h-5 items-center justify-center px-1">
-      <Text className="text-white text-xs font-bold">
+    <View className="absolute -top-1 -right-1 h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1">
+      <Text className="font-bold text-xs text-white">
         {unreadCount > 9 ? '9+' : unreadCount}
       </Text>
     </View>

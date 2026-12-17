@@ -1,9 +1,10 @@
 // All money is integer cents (price_cents). Never use float math on it.
 
+/** Bolivian format: "Bs 4.250,00". */
 export function formatBOB(cents: number): string {
-  const whole = Math.floor(cents / 100);
+  const whole = String(Math.floor(cents / 100)).replace(/\B(?=(\d{3})+$)/g, '.');
   const frac = String(cents % 100).padStart(2, '0');
-  return `Bs.${whole}.${frac}`;
+  return `Bs ${whole},${frac}`;
 }
 
 /** Parses user text ("19.99" or "19,99") to cents. Returns null if invalid or not positive. */

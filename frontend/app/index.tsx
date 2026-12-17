@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useRouter } from 'expo-router';
-import { View, ActivityIndicator } from 'react-native';
+import { SplashScreen } from '@/components/shared';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function Index() {
@@ -17,9 +17,5 @@ export default function Index() {
     }
   }, [isAuthenticated, isLoading]);
 
-  return (
-    <View className="flex-1 items-center justify-center bg-white">
-      <ActivityIndicator size="large" color="#8BC53F" />
-    </View>
-  );
+  return <SplashScreen />;
 }

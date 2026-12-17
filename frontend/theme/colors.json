@@ -1,0 +1,13 @@
+{
+  "ink": "#0B1C2A",
+  "navy": { "DEFAULT": "#1A3044", "soft": "#2B4862" },
+  "primary": { "DEFAULT": "#8BC53F", "light": "#B9E17C", "dark": "#477310", "tint": "#EEF7E1" },
+  "surface": "#F3F6F4",
+  "line": "#E1E8E4",
+  "muted": "#566573",
+  "faint": "#93A1AB",
+  "danger": { "DEFAULT": "#C22E3A", "tint": "#FDECEE" },
+  "warning": { "DEFAULT": "#855600", "tint": "#FFF3D1" },
+  "info": { "DEFAULT": "#1D5BB8", "tint": "#E7F0FD" },
+  "violet": { "DEFAULT": "#6338BD", "tint": "#F0EAFD" }
+}

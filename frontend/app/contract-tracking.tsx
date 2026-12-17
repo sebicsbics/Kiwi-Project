@@ -2,14 +2,13 @@ import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator, Modal, Key
 import { useState, useCallback, useRef } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { Button, Input } from '@/components/ui';
+import { Button, Input, StatusBadge } from '@/components/ui';
 import {
   getContract, subscribeToContracts, confirmShipment, confirmReceipt, leaveContract, openDispute, releaseFunds,
   ContractServiceError, type Contract,
 } from '@/services/contracts';
 import { useSingleFlight } from '@/lib/singleFlight';
 import { contractActions, timelineStates, disputeReasonProblem, type StepState } from '@/utils/contractActions';
-import { statusInfo } from '@/utils/contractStatus';
 import { outcomeUnknown } from '@/utils/contractErrors';
 import { formatBOB } from '@/utils/money';
 
@@ -203,7 +202,6 @@ export default function ContractTrackingScreen() {
     ? { pay: false, leave: false, ship: false, receive: false, release: false, dispute: false }
     : contractActions(contract.my_role, contract.status);
   const steps = timelineStates(contract.status);
-  const status = statusInfo(contract.status);
   const otherParty = contract.my_role === 'buyer' ? contract.seller_name : contract.buyer_name;
 
   return (
@@ -232,9 +230,7 @@ export default function ContractTrackingScreen() {
           </Text>
           <Text className="text-lg font-semibold text-gray-900 mb-2">{contract.title}</Text>
           <View className="flex-row items-center gap-2">
-            <View className={`px-3 py-1 rounded-full ${status.color}`}>
-              <Text className="text-sm font-semibold text-white">{status.text}</Text>
-            </View>
+            <StatusBadge status={contract.status} />
             <Text className="text-sm text-gray-600">{formatBOB(contract.price_cents)}</Text>
           </View>
         </View>

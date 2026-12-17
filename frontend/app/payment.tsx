@@ -102,7 +102,7 @@ export default function PaymentScreen() {
   }
 
   const canPay = contractActions(contract.my_role, contract.status).pay;
-  const trackingHref = `/contract-tracking?contractId=${contract.id}`;
+  const trackingHref = `/contract-tracking?contractId=${contract.id}` as const;
 
   return (
     <View className="flex-1 bg-white">
