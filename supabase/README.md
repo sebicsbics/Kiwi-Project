@@ -11,3 +11,4 @@ Run `supabase --help` to see what the CLI can do, or read the [local development
 - `profiles.ci_number` is unique, so a failed update reveals that a given CI number is already registered (accepted for the demo).
 - Foreign keys use NO ACTION on delete: a user with contracts cannot be deleted from `auth.users` (accepted; contracts are an audit trail).
 - `join_attempts` grows unbounded; purge with pg_cron before production.
+- A buyer can open a dispute from `received`, which blocks completion until an admin resolves it; no resolution SLA/timeout yet.
