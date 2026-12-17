@@ -1,14 +1,15 @@
-import { View, Text, ScrollView, Pressable, Image, Alert, ActivityIndicator } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useState } from 'react';
-import { ArrowLeft, ImagePlus, ChevronDown, MapPin } from 'lucide-react-native';
+import { ImagePlus, X } from 'lucide-react-native';
 import { router, useNavigation } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Input } from '@/components/ui';
+import { ActionBar, Button, Input, ScreenHeader, Text } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { publishContract, ContractServiceError } from '@/services/contracts';
 import { CONDITION_LABELS, conditionToEnum } from '@/utils/conditions';
 import { parseToCents } from '@/utils/money';
 import { useSingleFlight } from '@/lib/singleFlight';
+import colors from '@/theme/colors.json';
 
 export default function CreateListingScreen() {
   const { user } = useAuth();
@@ -19,12 +20,11 @@ export default function CreateListingScreen() {
   const [price, setPrice] = useState('');
   const [condition, setCondition] = useState('');
   const [description, setDescription] = useState('');
-  const [showConditionPicker, setShowConditionPicker] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   const pickImage = async () => {
     if (photos.length >= 10) {
-      Alert.alert('Limit reached', 'You can only add up to 10 photos');
+      Alert.alert('Límite alcanzado', 'Puedes agregar hasta 10 fotos');
       return;
     }
 
@@ -58,7 +58,7 @@ export default function CreateListingScreen() {
         return;
       }
       if (cents === null) {
-        Alert.alert('Precio no válido', 'Ingresa un precio mayor a cero, por ejemplo 150 o 150.50');
+        Alert.alert('Precio no válido', 'Ingresa un precio mayor a cero, sin separador de miles. Por ejemplo: 4250 o 4250,50');
         return;
       }
       if (description.length > 4000) {
@@ -95,170 +95,98 @@ export default function CreateListingScreen() {
     });
 
   return (
-    <View className="flex-1 bg-white">
-      {/* Header */}
-      <View className="pt-12 px-4 pb-4 border-b border-gray-200">
-        <View className="flex-row items-center justify-between">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Volver"
-            onPress={() => router.back()}
-            className="p-2"
-          >
-            <ArrowLeft size={24} color="#1A3044" strokeWidth={2} />
-          </Pressable>
-          <Text className="text-xl font-semibold text-gray-900">
-            New listing
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Publicar" onPress={handlePublish} disabled={isLoading}>
-            {isLoading ? (
-              <ActivityIndicator size="small" color="#00B4D8" />
-            ) : (
-              <Text className="text-base font-semibold text-primary">
-                Publicar
-              </Text>
-            )}
-          </Pressable>
-        </View>
-      </View>
-
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-        {/* Seller Info */}
-        {user && (
-          <View className="flex-row items-center px-4 py-4 border-b border-gray-100">
-            <View className="w-12 h-12 rounded-full bg-primary items-center justify-center">
-              <Text className="text-white text-xl font-bold">
-                {(user.full_name || user.email)[0].toUpperCase()}
-              </Text>
-            </View>
-            <View className="ml-3 flex-1">
-              <Text className="text-base font-semibold text-gray-900">
-                {user.full_name || user.email}
-              </Text>
-            </View>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1 bg-surface">
+      <ScreenHeader title="Vender un producto" />
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-6 pb-8 pt-2"
+      >
+        <View>
+          <View className="mb-2 flex-row items-center justify-between px-5">
+            <Text className="font-medium text-sm text-ink">Fotos</Text>
+            <Text className="text-sm text-muted">{photos.length} de 10</Text>
           </View>
-        )}
-
-        {/* Add Photos Section */}
-        <View className="px-4 py-6 items-center">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Agregar fotos"
-            onPress={pickImage}
-            className="w-24 h-24 rounded-full bg-gray-100 items-center justify-center mb-3"
-          >
-            <ImagePlus size={32} color="#1A3044" strokeWidth={2} />
-          </Pressable>
-          <Text className="text-base font-semibold text-gray-900 mb-1">
-            Add photos
-          </Text>
-          <Text className="text-sm text-gray-600 text-center">
-            Photos: {photos.length}/10 · Choose your listing&apos;s main photo first.
-          </Text>
-
-          {/* Photo Grid */}
-          {photos.length > 0 && (
-            <View className="w-full mt-4 flex-row flex-wrap gap-2">
-              {photos.map((photo, index) => (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 px-5">
+            {photos.length < 10 && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Agregar fotos"
+                onPress={pickImage}
+                className="h-32 w-32 items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-primary-tint active:opacity-80"
+              >
+                <ImagePlus size={26} color={colors.primary.dark} strokeWidth={2} />
+                <Text className="font-semibold text-sm text-primary-dark">Agregar</Text>
+              </Pressable>
+            )}
+            {photos.map((photo, index) => (
+              <View key={`${photo.uri}-${index}`}>
+                <Image source={{ uri: photo.uri }} style={{ width: 128, height: 128, borderRadius: 24 }} accessibilityLabel={`Foto ${index + 1}`} />
                 <Pressable
-                  key={`${photo.uri}-${index}`}
                   accessibilityRole="button"
                   accessibilityLabel={`Quitar foto ${index + 1}`}
                   onPress={() => removePhoto(index)}
-                  className="relative"
+                  className="absolute right-0 top-0 h-11 w-11 items-center justify-center"
                 >
-                  <Image
-                    source={{ uri: photo.uri }}
-                    className="w-20 h-20 rounded-lg"
-                  />
-                  <View className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/50 items-center justify-center">
-                    <Text className="text-white text-xs font-bold">×</Text>
+                  <View className="h-7 w-7 items-center justify-center rounded-full bg-ink/80">
+                    <X size={16} color="#FFFFFF" strokeWidth={2.5} />
                   </View>
-                  {index === 0 && (
-                    <View className="absolute bottom-1 left-1 px-2 py-0.5 bg-primary rounded">
-                      <Text className="text-white text-xs font-semibold">Main</Text>
-                    </View>
-                  )}
                 </Pressable>
-              ))}
-            </View>
-          )}
+                {index === 0 && (
+                  <View className="absolute bottom-2 left-2 rounded-full bg-primary px-2.5 py-1">
+                    <Text className="font-semibold text-xs text-ink">Principal</Text>
+                  </View>
+                )}
+              </View>
+            ))}
+          </ScrollView>
         </View>
 
-        {/* Form Fields */}
-        <View className="px-4 pb-6 gap-4">
-          {/* Title */}
+        <View className="gap-5 px-5">
+          <Input label="Título" placeholder="Bicicleta de montaña aro 29" value={title} onChangeText={setTitle} maxLength={120} />
           <Input
-            placeholder="Title"
-            value={title}
-            onChangeText={setTitle}
-          />
-
-          {/* Price */}
-          <Input
-            placeholder="Price"
+            label="Precio en bolivianos"
+            placeholder="4250,50"
+            helper="Sin separador de miles"
             value={price}
             onChangeText={setPrice}
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
+            className="font-display text-xl"
           />
-
-          {/* Condition Dropdown */}
-          <Pressable
-            onPress={() => setShowConditionPicker(!showConditionPicker)}
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white flex-row items-center justify-between"
-          >
-            <Text className={condition ? 'text-gray-900' : 'text-gray-400'}>
-              {condition || 'Condition'}
-            </Text>
-            <ChevronDown size={20} color="#9CA3AF" strokeWidth={2} />
-          </Pressable>
-
-          {/* Condition Options */}
-          {showConditionPicker && (
-            <View className="border border-gray-200 rounded-lg overflow-hidden">
-              {CONDITION_LABELS.map((cond) => (
-                <Pressable
-                  key={cond}
-                  onPress={() => {
-                    setCondition(cond);
-                    setShowConditionPicker(false);
-                  }}
-                  className="px-4 py-3 border-b border-gray-100 active:bg-gray-50"
-                >
-                  <Text className="text-base text-gray-900">{cond}</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-
-          {/* Description */}
-          <View>
-            <Input
-              placeholder="Description"
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              numberOfLines={4}
-              className="h-24"
-              style={{ textAlignVertical: 'top' }}
-            />
-            <Text className="text-sm text-gray-500 mt-1">Optional</Text>
-          </View>
-
-          {/* Location */}
-          <View className="mt-4">
-            <Text className="text-lg font-bold text-gray-900 mb-2">
-              Location
-            </Text>
-            <View className="flex-row items-center gap-2">
-              <MapPin size={20} color="#6B7280" strokeWidth={2} />
-              <Text className="text-base text-gray-600">
-                Cochabamba, Bolivia
-              </Text>
+          <View accessibilityRole="radiogroup">
+            <Text className="mb-2 font-medium text-sm text-ink">Estado del producto</Text>
+            <View className="flex-row flex-wrap gap-2">
+              {CONDITION_LABELS.map((label) => {
+                const selected = condition === label;
+                return (
+                  <Pressable
+                    key={label}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    onPress={() => setCondition(label)}
+                    className={`min-h-11 justify-center rounded-full border px-4 ${selected ? 'border-ink bg-ink' : 'border-line bg-white active:bg-surface'}`}
+                  >
+                    <Text className={`font-medium text-sm ${selected ? 'text-white' : 'text-ink'}`}>{label}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
+          <Input
+            label="Descripción (opcional)"
+            placeholder="Cuenta cómo está, qué incluye y cómo lo entregas"
+            value={description}
+            onChangeText={setDescription}
+            multiline
+            textAlignVertical="top"
+            className="h-32"
+          />
         </View>
       </ScrollView>
-    </View>
+      <ActionBar>
+        <Button size="lg" onPress={handlePublish} loading={isLoading}>Publicar</Button>
+      </ActionBar>
+    </KeyboardAvoidingView>
   );
 }

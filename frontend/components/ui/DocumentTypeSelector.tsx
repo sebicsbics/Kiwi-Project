@@ -1,18 +1,14 @@
-import { View, Text, Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Pressable, View } from 'react-native';
+import { BookUser, CarFront, CircleCheck, IdCard, type LucideIcon } from 'lucide-react-native';
+import { Text } from './Text';
+import colors from '@/theme/colors.json';
 
 export type DocumentType = 'id-card' | 'passport' | 'driver-license';
 
-interface DocumentOption {
-  type: DocumentType;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}
-
-const documentOptions: DocumentOption[] = [
-  { type: 'id-card', label: 'Carnet de Identidad', icon: 'card-outline' },
-  { type: 'passport', label: 'Pasaporte', icon: 'book-outline' },
-  { type: 'driver-license', label: 'Licencia de Conducir', icon: 'car-outline' },
+const OPTIONS: { type: DocumentType; label: string; icon: LucideIcon }[] = [
+  { type: 'id-card', label: 'Carnet de identidad', icon: IdCard },
+  { type: 'passport', label: 'Pasaporte', icon: BookUser },
+  { type: 'driver-license', label: 'Licencia de conducir', icon: CarFront },
 ];
 
 interface DocumentTypeSelectorProps {
@@ -22,47 +18,25 @@ interface DocumentTypeSelectorProps {
 
 export function DocumentTypeSelector({ selectedType, onSelect }: DocumentTypeSelectorProps) {
   return (
-    <View className="w-full mb-6">
-      <Text className="text-base font-semibold text-gray-800 mb-3">
-        Selecciona el tipo de documento
-      </Text>
-      <View className="gap-3">
-        {documentOptions.map((option) => (
+    <View accessibilityRole="radiogroup" className="gap-3">
+      {OPTIONS.map(({ type, label, icon: Icon }) => {
+        const selected = selectedType === type;
+        return (
           <Pressable
-            key={option.type}
-            onPress={() => onSelect(option.type)}
-            className={`flex-row items-center p-4 rounded-xl border-2 ${
-              selectedType === option.type
-                ? 'border-primary bg-primary/10'
-                : 'border-gray-200 bg-white'
-            }`}
+            key={type}
+            accessibilityRole="radio"
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(type)}
+            className={`flex-row items-center gap-4 rounded-3xl border-2 p-4 ${selected ? 'border-primary bg-primary-tint' : 'border-line bg-white active:bg-surface'}`}
           >
-            <View
-              className={`w-12 h-12 rounded-full items-center justify-center ${
-                selectedType === option.type ? 'bg-primary' : 'bg-gray-100'
-              }`}
-            >
-              <Ionicons
-                name={option.icon}
-                size={24}
-                color={selectedType === option.type ? 'white' : '#6B7280'}
-              />
+            <View className={`h-12 w-12 items-center justify-center rounded-2xl ${selected ? 'bg-primary' : 'bg-surface'}`}>
+              <Icon size={24} color={selected ? colors.ink : colors.muted} strokeWidth={2} />
             </View>
-            <Text
-              className={`ml-4 text-base font-medium ${
-                selectedType === option.type ? 'text-primary-dark' : 'text-gray-700'
-              }`}
-            >
-              {option.label}
-            </Text>
-            {selectedType === option.type && (
-              <View className="ml-auto">
-                <Ionicons name="checkmark-circle" size={24} color="#8BC53F" />
-              </View>
-            )}
+            <Text className="flex-1 font-semibold text-base text-ink">{label}</Text>
+            {selected && <CircleCheck size={24} color={colors.primary.dark} strokeWidth={2} />}
           </Pressable>
-        ))}
-      </View>
+        );
+      })}
     </View>
   );
 }
