@@ -11,8 +11,8 @@ insert into public.contracts (id, seller_id, buyer_id, title, price_cents, statu
 values ('11111111-1111-1111-1111-111111111111', :'s', :'b', 'Bicicleta', 10000, 'joined');
 insert into public.contract_events (contract_id, actor_id, type, to_status)
 values ('11111111-1111-1111-1111-111111111111', :'s', 'joined', 'joined');
-insert into public.payments (contract_id, reference, status, provider_ref)
-values ('11111111-1111-1111-1111-111111111111', 'r1', 'confirmed', 'p1');
+insert into public.payments (contract_id, reference, status, provider_ref, amount_cents)
+values ('11111111-1111-1111-1111-111111111111', 'r1', 'confirmed', 'p1', 1000);
 insert into public.contract_photos (contract_id, storage_path, position)
 values ('11111111-1111-1111-1111-111111111111', 'p/1.jpg', 1);
 insert into public.notifications (user_id, contract_id, type, title, message)
@@ -53,7 +53,7 @@ select throws_ok($$insert into public.contracts (seller_id, title, price_cents) 
 select throws_ok($$update public.contracts set status = 'completed'$$, '42501', null, 'S2.2a update denied');
 select throws_ok($$delete from public.contracts$$, '42501', null, 'S2.2a delete denied');
 select throws_ok($$insert into public.contract_events (contract_id, type) values ('11111111-1111-1111-1111-111111111111', 'x')$$, '42501', null, 'S2.7a event insert denied');
-select throws_ok($$insert into public.payments (contract_id, reference, provider_ref) values ('11111111-1111-1111-1111-111111111111', 'r', 'p2')$$, '42501', null, 'S5.1g payment insert denied');
+select throws_ok($$insert into public.payments (contract_id, reference, provider_ref, amount_cents) values ('11111111-1111-1111-1111-111111111111', 'r', 'p2', 1000)$$, '42501', null, 'S5.1g payment insert denied');
 select is((select count(*)::int from public.notifications), 0, 'third user sees no notifications');
 select is((select count(*)::int from public.contract_photos), 0, 'third user sees no photos');
 reset role;
@@ -77,8 +77,8 @@ select throws_ok($$update public.contracts set buyer_id = auth.uid()$$, '42501',
 select throws_ok($$update public.contracts set access_code = 'AAAAAAAAAA'$$, '42501', null, 'seller cannot update access_code');
 reset role;
 
-select throws_ok($$insert into public.payments (contract_id, reference, status, provider_ref) values ('11111111-1111-1111-1111-111111111111', 'r', 'confirmed', 'p3')$$, '23505', null, 'S5.1g one confirmed payment per contract');
-select throws_ok($$insert into public.payments (contract_id, reference, provider_ref) values ('11111111-1111-1111-1111-111111111111', 'r', 'p1')$$, '23505', null, 'S5.1g provider_ref unique');
+select throws_ok($$insert into public.payments (contract_id, reference, status, provider_ref, amount_cents) values ('11111111-1111-1111-1111-111111111111', 'r', 'confirmed', 'p3', 1000)$$, '23505', null, 'S5.1g one confirmed payment per contract');
+select throws_ok($$insert into public.payments (contract_id, reference, provider_ref, amount_cents) values ('11111111-1111-1111-1111-111111111111', 'r', 'p1', 1000)$$, '23505', null, 'S5.1g provider_ref unique');
 
 -- S1.4a kyc
 select pg_temp.act_as(:'s');

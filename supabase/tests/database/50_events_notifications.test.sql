@@ -1,6 +1,6 @@
 begin;
 \ir ../_helpers.psql
-select plan(13);
+select plan(14);
 
 select pg_temp.create_test_user('seller') as s \gset
 select pg_temp.create_test_user('buyer') as b \gset
@@ -12,7 +12,7 @@ values ('00000000-0000-0000-0000-0000000000aa', :'b', 'joined', 'published', 'jo
 
 select is((select array_agg(user_id) from public.notifications where type = 'joined'), array[:'s'::uuid], 'joined -> seller only');
 set local role service_role;
-select public.lock_funds('00000000-0000-0000-0000-0000000000aa', 'sim_n');
+select public.lock_funds('00000000-0000-0000-0000-0000000000aa', 'sim_n', 5000);
 reset role;
 select is((select count(*)::int from public.notifications where type = 'funded'), 2, 'funded -> both parties');
 select pg_temp.act_as(:'s');
@@ -24,7 +24,7 @@ select public.confirm_receipt('00000000-0000-0000-0000-0000000000aa');
 reset role;
 select is((select array_agg(user_id) from public.notifications where type = 'received'), array[:'s'::uuid], 'received -> seller');
 select pg_temp.act_as(:'s');
-select public.open_dispute('00000000-0000-0000-0000-0000000000aa', 'x');
+select public.open_dispute('00000000-0000-0000-0000-0000000000aa', 'motivo de prueba largo');
 reset role;
 select is((select array_agg(user_id) from public.notifications where type = 'disputed'), array[:'b'::uuid], 'disputed -> other party');
 set local role service_role;
@@ -33,6 +33,9 @@ reset role;
 select is((select count(*)::int from public.notifications where type = 'refunded'), 2, 'refunded -> both');
 select is((select count(*)::int from public.notifications where user_id = :'o'), 0, 'third party gets nothing');
 select ok((select bool_and(title <> '' and message <> '' and contract_id is not null) from public.notifications), 'copy and contract set');
+
+insert into public.contract_events (contract_id, actor_id, type) values ('00000000-0000-0000-0000-0000000000aa', null, 'disputed');
+select is((select count(*)::int from public.notifications where type = 'disputed'), 3, 'disputed with null actor notifies both parties');
 
 -- read state
 select pg_temp.act_as(:'b');

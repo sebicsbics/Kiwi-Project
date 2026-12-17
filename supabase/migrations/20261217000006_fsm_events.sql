@@ -1,6 +1,9 @@
 -- Escrow state machine RPCs + event -> notification fan-out.
 create type public.dispute_outcome as enum ('release', 'refund');
 
+-- Payments must record the locked amount (table is empty at this point; no backfill needed).
+alter table public.payments add column amount_cents bigint not null check (amount_cents > 0);
+
 -- Internal: lock, validate role+state, update, log event. Not callable by any API role.
 -- p_role: 'seller' | 'buyer' | 'party' | 'service'. p_uid is null for service calls.
 create function public._transition(
@@ -40,7 +43,9 @@ create function public.open_dispute(p_id uuid, p_reason text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
-  if char_length(coalesce(p_reason, '')) > 1000 then raise exception 'reason too long' using errcode = '22023'; end if;
+  if p_reason is null or char_length(btrim(p_reason)) < 10 or char_length(p_reason) > 1000 then
+    raise exception 'reason must be 10-1000 chars' using errcode = '22023';
+  end if;
   perform public._transition(p_id, auth.uid(), 'party', '{funded,shipped,received}', 'disputed', 'disputed',
     jsonb_build_object('reason', p_reason));
 end $$;
@@ -53,16 +58,26 @@ begin
 end $$;
 
 -- Service-only (Edge Function with service_role).
-create function public.lock_funds(p_id uuid, p_provider_ref text) returns void
+create function public.lock_funds(p_id uuid, p_provider_ref text, p_amount_cents bigint) returns void
 language plpgsql security definer set search_path = '' as $$
+declare
+  c public.contracts;
+  pay public.payments;
 begin
-  perform 1 from public.contracts where id = p_id for update;
-  -- idempotent: a replay with the same provider_ref for this contract is a no-op
-  if exists (select 1 from public.payments where provider_ref = p_provider_ref and contract_id = p_id) then return; end if;
-  perform public._transition(p_id, null, 'service', '{joined}', 'funded', 'funded',
-    jsonb_build_object('provider_ref', p_provider_ref));
-  insert into public.payments (contract_id, reference, status, provider_ref, confirmed_at)
-  values (p_id, p_provider_ref, 'confirmed', p_provider_ref, now());
+  select * into c from public.contracts where id = p_id for update;
+  if not found then raise exception 'not_found' using errcode = 'P0002'; end if;
+  select * into pay from public.payments where provider_ref = p_provider_ref;
+  if found then
+    -- idempotent replay for this contract; reuse on another contract is a conflict
+    if pay.contract_id = p_id then return; end if;
+    raise exception 'provider_ref_conflict' using errcode = '22023';
+  end if;
+  if p_amount_cents is distinct from c.price_cents then
+    raise exception 'amount_mismatch' using errcode = '22023';
+  end if;
+  perform public._transition(p_id, null, 'service', '{joined}', 'funded', 'funded');
+  insert into public.payments (contract_id, reference, status, provider_ref, amount_cents, confirmed_at)
+  values (p_id, p_provider_ref, 'confirmed', p_provider_ref, p_amount_cents, now());
 end $$;
 
 create function public.complete_contract(p_id uuid) returns void
@@ -91,12 +106,12 @@ declare
 begin
   select * into c from public.contracts where id = new.contract_id;
   select t.title, t.msg, t.r into v_title, v_msg, recipients from (values
-    ('joined',    'Un comprador se unio',  'Un comprador se unio a "' || c.title || '".',             array[c.seller_id]),
-    ('funded',    'Fondos asegurados',     'Los fondos de "' || c.title || '" estan en custodia.',   array[c.seller_id, c.buyer_id]),
-    ('shipped',   'Producto enviado',      'El vendedor marco "' || c.title || '" como enviado.',     array[c.buyer_id]),
-    ('received',  'Producto recibido',     'El comprador confirmo la recepcion de "' || c.title || '".', array[c.seller_id]),
-    ('completed', 'Contrato completado',   'El contrato "' || c.title || '" se completo.',            array[c.seller_id, c.buyer_id]),
-    ('disputed',  'Disputa abierta',       'Se abrio una disputa en "' || c.title || '".',            array[case when new.actor_id = c.seller_id then c.buyer_id else c.seller_id end]),
+    ('joined',    'Un comprador se unió',  'Un comprador se unió a "' || c.title || '".',             array[c.seller_id]),
+    ('funded',    'Fondos asegurados',     'Los fondos de "' || c.title || '" están en custodia.',   array[c.seller_id, c.buyer_id]),
+    ('shipped',   'Producto enviado',      'El vendedor marcó "' || c.title || '" como enviado.',     array[c.buyer_id]),
+    ('received',  'Producto recibido',     'El comprador confirmó la recepción de "' || c.title || '".', array[c.seller_id]),
+    ('completed', 'Contrato completado',   'El contrato "' || c.title || '" se completó.',            array[c.seller_id, c.buyer_id]),
+    ('disputed',  'Disputa abierta',       'Se abrió una disputa en "' || c.title || '".',            case new.actor_id when c.seller_id then array[c.buyer_id] when c.buyer_id then array[c.seller_id] else array[c.seller_id, c.buyer_id] end),
     ('refunded',  'Reembolso realizado',   'El contrato "' || c.title || '" fue reembolsado.',        array[c.seller_id, c.buyer_id])
   ) as t(type, title, msg, r) where t.type = new.type;
   if recipients is null then return new; end if;
@@ -112,10 +127,10 @@ for each row execute function public.notify_on_event();
 revoke execute on function
   public._transition(uuid, uuid, text, public.contract_status[], public.contract_status, text, jsonb),
   public.confirm_shipment(uuid), public.confirm_receipt(uuid), public.open_dispute(uuid, text),
-  public.mark_all_notifications_read(), public.lock_funds(uuid, text), public.complete_contract(uuid),
+  public.mark_all_notifications_read(), public.lock_funds(uuid, text, bigint), public.complete_contract(uuid),
   public.resolve_dispute(uuid, public.dispute_outcome), public.notify_on_event()
 from public, anon, authenticated, service_role;
 grant execute on function public.confirm_shipment(uuid), public.confirm_receipt(uuid),
   public.open_dispute(uuid, text), public.mark_all_notifications_read() to authenticated;
-grant execute on function public.lock_funds(uuid, text), public.complete_contract(uuid),
+grant execute on function public.lock_funds(uuid, text, bigint), public.complete_contract(uuid),
   public.resolve_dispute(uuid, public.dispute_outcome) to service_role;
