@@ -1,22 +1,18 @@
-import { View, Text, ScrollView, Pressable, Image, Animated, Alert, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, Pressable, Image, Animated, ActivityIndicator, RefreshControl } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
-import { CircleUser, LogOut, Bell } from 'lucide-react-native';
+import { CircleUser, Bell } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { contractsService, type MyTransaction } from '@/services/contracts';
-import { storage } from '@/utils/storage';
+import { listMyTransactions, subscribeToContracts, photoUrl, type MyTransaction } from '@/services/contracts';
+import { formatBOB } from '@/utils/money';
+import { statusInfo } from '@/utils/contractStatus';
 import ProfileSidebar from '@/components/ProfileSidebar';
 import { NotificationBadge } from '@/components/NotificationBadge';
 
 // Helper functions
-const formatCurrency = (price: string): string => {
-  const numPrice = parseFloat(price);
-  return `Bs.${numPrice.toFixed(2)}`;
-};
-
 const formatDate = (dateString: string): string => {
   const date = new Date(dateString);
   const now = new Date();
@@ -31,32 +27,9 @@ const formatDate = (dateString: string): string => {
   return date.toLocaleDateString('es-BO', { day: 'numeric', month: 'short' });
 };
 
-const getStatusInfo = (status: string): { text: string; color: string } => {
-  switch (status) {
-    case 'DRAFT':
-      return { text: 'Borrador', color: 'bg-gray-400' };
-    case 'AWAITING_PAYMENT':
-      return { text: 'Por pagar', color: 'bg-[#F5C542]' };
-    case 'LOCKED':
-      return { text: 'En Custodia', color: 'bg-blue-500' };
-    case 'IN_TRANSIT':
-      return { text: 'En Tránsito', color: 'bg-purple-500' };
-    case 'RELEASED':
-      return { text: 'Liberado', color: 'bg-green-500' };
-    case 'COMPLETED':
-      return { text: 'Completado', color: 'bg-primary-dark' };
-    case 'DISPUTED':
-      return { text: 'En Disputa', color: 'bg-red-500' };
-    case 'REFUNDED':
-      return { text: 'Reembolsado', color: 'bg-orange-500' };
-    default:
-      return { text: status, color: 'bg-gray-400' };
-  }
-};
-
 // Transaction Card Component
 function TransactionCard({ transaction, onPress }: { transaction: MyTransaction; onPress: () => void }) {
-  const statusInfo = getStatusInfo(transaction.status);
+  const info = statusInfo(transaction.status);
   const otherPartyInitial = transaction.other_party_name?.[0]?.toUpperCase() || '?';
 
   return (
@@ -65,9 +38,9 @@ function TransactionCard({ transaction, onPress }: { transaction: MyTransaction;
       className="bg-white rounded-2xl p-4 mb-3 flex-row items-center shadow-sm active:opacity-70"
     >
       {/* Avatar or Photo */}
-      {transaction.main_photo ? (
+      {transaction.main_photo_path ? (
         <Image
-          source={{ uri: transaction.main_photo }}
+          source={{ uri: photoUrl(transaction.main_photo_path) }}
           className="w-12 h-12 rounded-full"
         />
       ) : (
@@ -85,20 +58,20 @@ function TransactionCard({ transaction, onPress }: { transaction: MyTransaction;
           <Text className="text-xs text-gray-500">
             {formatDate(transaction.created_at)}
           </Text>
-          <View className={`px-2 py-1 rounded-full ${statusInfo.color}`}>
+          <View className={`px-2 py-1 rounded-full ${info.color}`}>
             <Text className="text-xs text-white font-medium">
-              {statusInfo.text}
+              {info.text}
             </Text>
           </View>
         </View>
         <Text className="text-xs text-gray-500 mt-1">
-          {transaction.role === 'seller' ? 'Comprador' : 'Vendedor'}: {transaction.other_party_name}
+          {transaction.role === 'seller' ? 'Comprador' : 'Vendedor'}: {transaction.other_party_name ?? 'Sin comprador'}
         </Text>
       </View>
       
       {/* Amount */}
       <Text className="text-base font-bold text-primary ml-2">
-        {formatCurrency(transaction.price)}
+        {formatBOB(transaction.price_cents)}
       </Text>
     </Pressable>
   );
@@ -146,12 +119,13 @@ function TabButton({
 
 // Main Home Screen
 export default function Home() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('home');
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [transactions, setTransactions] = useState<MyTransaction[]>([]);
   const [isLoadingTransactions, setIsLoadingTransactions] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [showProfileSidebar, setShowProfileSidebar] = useState(false);
   
   const cardMargin = useRef(new Animated.Value(0)).current;
@@ -160,73 +134,43 @@ export default function Home() {
   const state2Opacity = useRef(new Animated.Value(0)).current;
 
   // Load transactions
-  const loadTransactions = async (showLoader = true) => {
+  // Focus, realtime and pull-to-refresh can overlap: only the latest request may touch state.
+  const latestRequest = useRef(0);
+  const loadTransactions = async () => {
+    const id = ++latestRequest.current;
     try {
-      if (showLoader) {
-        setIsLoadingTransactions(true);
-      }
-      
-      const token = await storage.getAccessToken();
-      if (!token) {
-        console.log('No token available');
-        return;
-      }
-
-      const data = await contractsService.getMyTransactions(token);
+      const data = await listMyTransactions();
+      if (id !== latestRequest.current) return;
       setTransactions(data);
-    } catch (error: any) {
+      setLoadError(false);
+    } catch (error) {
       console.error('Error loading transactions:', error);
-      // Don't show alert for silent refresh
-      if (showLoader) {
-        Alert.alert('Error', 'No se pudieron cargar las transacciones');
-      }
+      if (id === latestRequest.current) setLoadError(true); // data already on screen is kept
     } finally {
-      setIsLoadingTransactions(false);
-      setIsRefreshing(false);
+      if (id === latestRequest.current) {
+        setIsLoadingTransactions(false);
+        setIsRefreshing(false);
+      }
     }
   };
 
   // Refresh transactions when screen comes into focus
   useFocusEffect(
     useCallback(() => {
-      loadTransactions(false);
+      loadTransactions();
     }, [])
   );
 
-  // Initial load
-  useEffect(() => {
-    loadTransactions();
-  }, []);
+  // Realtime: any change to my contracts (RLS-filtered) triggers a silent reload.
+  useEffect(() => subscribeToContracts(() => loadTransactions()), []);
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    loadTransactions(false);
+    loadTransactions();
   };
 
   const handleTransactionPress = (transaction: MyTransaction) => {
     router.push(`/product/${transaction.id}`);
-  };
-
-  const handleLogout = () => {
-    Alert.alert(
-      'Cerrar Sesión',
-      '¿Estás seguro que deseas cerrar sesión?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Cerrar Sesión',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await logout();
-              router.replace('/login');
-            } catch (error) {
-              Alert.alert('Error', 'No se pudo cerrar sesión');
-            }
-          },
-        },
-      ]
-    );
   };
 
   useEffect(() => {
@@ -287,6 +231,8 @@ export default function Home() {
               <View className="flex-row items-center justify-between px-6 pb-6">
                 {/* User Info - Left */}
                 <Pressable 
+                  accessibilityRole="button"
+                  accessibilityLabel="Abrir perfil"
                   onPress={() => setShowProfileSidebar(true)}
                   className="flex-row items-center gap-2"
                 >
@@ -298,6 +244,8 @@ export default function Home() {
 
                 {/* Notification Bell - Right */}
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Notificaciones"
                   onPress={() => router.push('/notifications')}
                   className="relative w-10 h-10 rounded-full bg-white/20 items-center justify-center active:opacity-70"
                 >
@@ -354,6 +302,8 @@ export default function Home() {
               <View className="flex-row items-center justify-between px-6 pb-6">
                 {/* Profile Icon - Left */}
                 <Pressable 
+                  accessibilityRole="button"
+                  accessibilityLabel="Abrir perfil"
                   className="p-2"
                   onPress={() => setShowProfileSidebar(true)}
                 >
@@ -470,6 +420,23 @@ export default function Home() {
               <View className="py-12 items-center">
                 <ActivityIndicator size="large" color="#8BC53F" />
                 <Text className="text-gray-500 mt-4">Cargando transacciones...</Text>
+              </View>
+            ) : transactions.length === 0 && loadError ? (
+              <View className="bg-white rounded-2xl p-8 items-center">
+                <Text className="text-gray-600 text-center text-base">
+                  No se pudieron cargar las transacciones
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Reintentar"
+                  onPress={() => {
+                    setIsLoadingTransactions(true);
+                    loadTransactions();
+                  }}
+                  className="mt-4 px-6 py-3 bg-primary rounded-xl"
+                >
+                  <Text className="text-white font-semibold">Reintentar</Text>
+                </Pressable>
               </View>
             ) : transactions.length === 0 ? (
               /* Empty State */

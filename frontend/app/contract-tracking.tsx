@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Button } from '@/components/ui';
-import { contractsService, type Contract } from '@/services/contracts';
+import { contractsService, type Contract } from '@/services/legacyContracts';
 import { storage } from '@/utils/storage';
 import { useAuth } from '@/contexts/AuthContext';
 
