@@ -2,18 +2,26 @@ export const CONTRACT_STATUSES = [
   'published', 'joined', 'funded', 'shipped', 'received', 'completed', 'disputed', 'refunded',
 ] as const;
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
+export type Tone = 'neutral' | 'success' | 'warning' | 'info' | 'violet' | 'danger';
 
-const INFO: Record<ContractStatus, { text: string; color: string }> = {
-  published: { text: 'Publicado', color: 'bg-gray-400' },
-  joined: { text: 'Por pagar', color: 'bg-[#F5C542]' },
-  funded: { text: 'En custodia', color: 'bg-blue-500' },
-  shipped: { text: 'En tránsito', color: 'bg-purple-500' },
-  received: { text: 'Recibido', color: 'bg-green-500' },
-  completed: { text: 'Completado', color: 'bg-primary-dark' },
-  disputed: { text: 'En disputa', color: 'bg-red-500' },
-  refunded: { text: 'Reembolsado', color: 'bg-orange-500' },
+const INFO: Record<ContractStatus, { text: string; tone: Tone }> = {
+  published: { text: 'Publicado', tone: 'neutral' },
+  joined: { text: 'Por pagar', tone: 'warning' },
+  funded: { text: 'En custodia', tone: 'info' },
+  shipped: { text: 'En tránsito', tone: 'violet' },
+  received: { text: 'Recibido', tone: 'success' },
+  completed: { text: 'Completado', tone: 'success' },
+  disputed: { text: 'En disputa', tone: 'danger' },
+  refunded: { text: 'Reembolsado', tone: 'neutral' },
 };
 
-export function statusInfo(status: string): { text: string; color: string } {
-  return (INFO as Record<string, { text: string; color: string }>)[status] ?? { text: 'Desconocido', color: 'bg-gray-400' };
+export function statusInfo(status: string): { text: string; tone: Tone } {
+  return (INFO as Record<string, { text: string; tone: Tone }>)[status] ?? { text: 'Desconocido', tone: 'neutral' };
+}
+
+const IN_CUSTODY: readonly ContractStatus[] = ['funded', 'shipped', 'received', 'disputed'];
+
+/** Money Kiwi is holding right now across these contracts: paid, but neither released nor refunded. */
+export function custodyCents(contracts: { status: ContractStatus; price_cents: number }[]): number {
+  return contracts.reduce((sum, c) => (IN_CUSTODY.includes(c.status) ? sum + c.price_cents : sum), 0);
 }

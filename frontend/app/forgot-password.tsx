@@ -1,8 +1,9 @@
-import { View, Text, Pressable, ScrollView, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
+import { Alert } from 'react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import { Lock, Mail } from 'lucide-react-native';
 import { Input, Button } from '@/components/ui';
-import { AntDesign, FontAwesome } from '@expo/vector-icons';
+import { AuthScreen, AuthLink } from '@/components/AuthScreen';
 import { OtpForm } from '@/components/OtpForm';
 import { authService } from '@/services/auth';
 import { useSingleFlight } from '@/lib/singleFlight';
@@ -19,7 +20,7 @@ export default function ForgotPassword() {
 
   const handleSendReset = () => once(async () => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setEmailError('Porfavor ingrese un email válido');
+      setEmailError('Ingresa un correo válido');
       return;
     }
     setIsLoading(true);
@@ -59,146 +60,61 @@ export default function ForgotPassword() {
     }
   });
 
-  const handleSocialLogin = (provider: string) => {
-    console.log('Login with:', provider);
-  };
-
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      className="flex-1"
+    <AuthScreen
+      title={step === 'password' ? 'Nueva contraseña' : 'Recupera tu acceso'}
+      subtitle={step === 'email' ? 'Escribe tu correo y te enviaremos un código para cambiar la contraseña.' : undefined}
+      onBack={() => router.back()}
     >
-      <ScrollView className="flex-1 bg-white">
-        <View className="flex-1 px-6 py-12">
-          {/* Back Button */}
-          <Pressable 
-            onPress={() => router.back()}
-            className="mb-8"
-          >
-            <AntDesign name="left" size={24} color="#1A3044" />
-          </Pressable>
+      {step === 'email' && (
+        <>
+          <Input
+            label="Correo"
+            icon={Mail}
+            placeholder="nombre@correo.com"
+            value={email}
+            onChangeText={(text) => {
+              setEmail(text);
+              setEmailError('');
+            }}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            error={emailError}
+          />
+          <Button size="lg" onPress={handleSendReset} loading={isLoading}>Enviar código</Button>
+          <AuthLink text="¿La recordaste?" action="Inicia sesión" onPress={() => router.push('/login')} />
+        </>
+      )}
 
-          {/* Title */}
-          <Text className="text-2xl font-bold text-gray-900 mb-2">
-            Forgot Password
-          </Text>
+      {step === 'otp' && (
+        <OtpForm
+          email={email.trim()}
+          conditional
+          onVerify={handleVerify}
+          onResend={() => authService.requestPasswordReset(email.trim())}
+        />
+      )}
 
-          {step === 'otp' && (
-            <OtpForm
-              email={email.trim()}
-              conditional
-              onVerify={handleVerify}
-              onResend={() => authService.requestPasswordReset(email.trim())}
-            />
-          )}
-
-          {step === 'password' && (
-            <View>
-              <Text className="text-base text-gray-600 mb-6">Ingresa tu nueva contraseña.</Text>
-              <View className="mb-4">
-                <Input
-                  placeholder="Nueva contraseña"
-                  value={password}
-                  onChangeText={(text) => {
-                    setPassword(text);
-                    setPasswordError('');
-                  }}
-                  secureTextEntry
-                  error={passwordError}
-                />
-              </View>
-              <Button variant="primary" size="lg" onPress={handleSavePassword} disabled={isLoading}>
-                {isLoading ? <ActivityIndicator color="#fff" /> : 'Guardar contraseña'}
-              </Button>
-            </View>
-          )}
-
-          {step === 'email' && (
-          <>
-          {/* Subtitle */}
-          <Text className="text-base text-gray-600 mb-8">
-            Enter Email Address
-          </Text>
-
-          {/* Email Input */}
-          <View className="mb-4">
-            <Input
-              placeholder="name@gmail.com"
-              value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                setEmailError('');
-              }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              error={emailError}
-            />
-          </View>
-
-          {/* Back to Login Link */}
-          <Pressable 
-            onPress={() => router.push('/login')}
-            className="mb-6"
-          >
-            <Text className="text-sm text-primary text-center">
-              Back to login in
-            </Text>
-          </Pressable>
-
-          {/* Send Button */}
-          <Button
-            variant="primary"
-            size="lg"
-            onPress={handleSendReset}
-            className="mb-6"
-            disabled={isLoading}
-          >
-            {isLoading ? <ActivityIndicator color="#fff" /> : 'Send'}
-          </Button>
-
-          {/* Divider */}
-          <View className="flex-row items-center mb-6">
-            <View className="flex-1 h-px bg-gray-300" />
-            <Text className="mx-4 text-sm text-gray-500">Or</Text>
-            <View className="flex-1 h-px bg-gray-300" />
-          </View>
-
-          {/* Social Login Buttons */}
-          <View className="flex-row justify-center gap-4 mb-8">
-            <Pressable
-              onPress={() => handleSocialLogin('Google')}
-              className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-            >
-              <AntDesign name="google" size={24} color="#DB4437" />
-            </Pressable>
-
-            <Pressable
-              onPress={() => handleSocialLogin('Facebook')}
-              className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-            >
-              <FontAwesome name="facebook" size={24} color="#1877F2" />
-            </Pressable>
-
-            <Pressable
-              onPress={() => handleSocialLogin('Apple')}
-              className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-            >
-              <AntDesign name="apple" size={24} color="#000000" />
-            </Pressable>
-          </View>
-
-          </>
-          )}
-
-          {/* Sign Up Link */}
-          <View className="flex-row justify-center">
-            <Text className="text-gray-600">Don&apos;t have an account? </Text>
-            <Pressable onPress={() => router.push('/signup')}>
-              <Text className="text-primary font-semibold">Sign up</Text>
-            </Pressable>
-          </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      {step === 'password' && (
+        <>
+          <Input
+            label="Nueva contraseña"
+            icon={Lock}
+            placeholder="Mínimo 8 caracteres"
+            value={password}
+            onChangeText={(text) => {
+              setPassword(text);
+              setPasswordError('');
+            }}
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+            error={passwordError}
+          />
+          <Button size="lg" onPress={handleSavePassword} loading={isLoading}>Guardar contraseña</Button>
+        </>
+      )}
+    </AuthScreen>
   );
 }

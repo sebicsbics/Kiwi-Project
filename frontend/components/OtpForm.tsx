@@ -1,6 +1,6 @@
-import { View, Text, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { View, Pressable, Alert } from 'react-native';
 import { useState } from 'react';
-import { Input, Button } from '@/components/ui';
+import { Input, Button, Text } from '@/components/ui';
 import { useSingleFlight } from '@/lib/singleFlight';
 
 interface OtpFormProps {
@@ -39,33 +39,35 @@ export function OtpForm({ email, submitLabel = 'Verificar', conditional, onVerif
   };
 
   return (
-    <View>
-      <Text className="text-base text-gray-600 mb-6">
+    <View className="gap-5">
+      <Text className="text-base leading-6 text-muted">
         {conditional
           ? `Si ${email} está registrado, te enviaremos un código de 6 dígitos.`
           : `Enviamos un código de 6 dígitos a ${email}.`}
       </Text>
-      <View className="mb-4">
-        <Input
-          placeholder="Código"
-          value={code}
-          onChangeText={(text) => {
-            setCode(text.replace(/\D/g, '').slice(0, 6));
-            setError('');
-          }}
-          keyboardType="number-pad"
-          maxLength={6}
-          error={error}
-        />
-      </View>
-      <Button variant="primary" size="lg" onPress={handleVerify} className="mb-4" disabled={isLoading}>
-        {isLoading ? <ActivityIndicator color="#fff" /> : submitLabel}
-      </Button>
+      <Input
+        label="Código de verificación"
+        placeholder="000000"
+        value={code}
+        onChangeText={(text) => {
+          setCode(text.replace(/\D/g, '').slice(0, 6));
+          setError('');
+        }}
+        keyboardType="number-pad"
+        autoComplete="one-time-code"
+        textContentType="oneTimeCode"
+        maxLength={6}
+        error={error}
+        className="text-center font-display text-2xl tracking-[8px]"
+      />
+      <Button size="lg" onPress={handleVerify} loading={isLoading}>{submitLabel}</Button>
       <Pressable
+        accessibilityRole="button"
         disabled={isLoading}
         onPress={() => run(onResend, () => Alert.alert('Listo', conditional ? 'Si el email está registrado, te enviaremos un código.' : 'Te enviamos un nuevo código.'))}
+        className="min-h-11 items-center justify-center"
       >
-        <Text className="text-sm text-primary text-center">Reenviar código</Text>
+        <Text className="font-semibold text-base text-primary-dark">Reenviar código</Text>
       </Pressable>
     </View>
   );

@@ -2,11 +2,10 @@ import { View, ScrollView, Text, Image, Pressable, Dimensions, ActivityIndicator
 import { useState, useCallback } from 'react';
 import { X, PersonStanding, MapPin, ImagePlus } from 'lucide-react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { Button } from '@/components/ui';
+import { Button, StatusBadge } from '@/components/ui';
 import { getContract, photoUrl, ContractServiceError, type Contract } from '@/services/contracts';
 import { formatBOB } from '@/utils/money';
 import { enumToLabel } from '@/utils/conditions';
-import { statusInfo } from '@/utils/contractStatus';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -88,7 +87,6 @@ export default function ProductDetailScreen() {
   const images = contract.photos.map(photoUrl);
   const sellerName = contract.seller_name || 'Vendedor';
   const sellerInitial = sellerName[0].toUpperCase();
-  const status = statusInfo(contract.status);
   // The seller needs the code only while nobody has joined yet.
   const shownCode = contract.status === 'published' ? contract.access_code : undefined;
   const canPay = contract.my_role === 'buyer' && contract.status === 'joined';
@@ -170,11 +168,7 @@ export default function ProductDetailScreen() {
           
           {/* Status Badge */}
           <View className="flex-row items-center gap-2 mb-6">
-            <View className={`px-3 py-1 rounded-full ${status.color}`}>
-              <Text className="text-sm font-semibold text-white">
-                {status.text}
-              </Text>
-            </View>
+            <StatusBadge status={contract.status} />
             {shownCode && (
               <View className="px-3 py-1 bg-gray-100 rounded-full">
                 <Text className="text-sm font-semibold text-gray-700">

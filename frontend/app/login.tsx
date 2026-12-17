@@ -1,8 +1,9 @@
-import { View, Text, Image, Pressable, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { Alert } from 'react-native';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Input, Button } from '@/components/ui';
-import { AntDesign, FontAwesome } from '@expo/vector-icons';
+import { Lock, Mail } from 'lucide-react-native';
+import { Input, Button, Text } from '@/components/ui';
+import { AuthScreen, AuthLink } from '@/components/AuthScreen';
 import { OtpForm } from '@/components/OtpForm';
 import { authService } from '@/services/auth';
 import { useSingleFlight } from '@/lib/singleFlight';
@@ -29,17 +30,17 @@ export default function Login() {
 
     // Validate email
     if (!email) {
-      setEmailError('Email necesario');
+      setEmailError('Ingresa tu correo');
       return;
     }
     if (!validateEmail(email)) {
-      setEmailError('Porfavor ingrese un email válido');
+      setEmailError('Ingresa un correo válido');
       return;
     }
 
     // Validate password
     if (!password) {
-      setPasswordError('Contraseña necesaria');
+      setPasswordError('Ingresa tu contraseña');
       return;
     }
 
@@ -62,134 +63,57 @@ export default function Login() {
     }
   });
 
-  const handleSocialLogin = (provider: string) => {
-    console.log('Login with:', provider);
-  };
-
   if (confirmEmail) {
     return (
-      <ScrollView className="flex-1 bg-white">
-        <View className="flex-1 px-6 py-12">
-          <Text className="text-2xl font-bold text-gray-900 mb-2">Confirma tu email</Text>
-          <OtpForm
-            email={confirmEmail}
-            onVerify={(code) => authService.verifySignupOtp(confirmEmail, code)}
-            onResend={() => authService.resendSignupOtp(confirmEmail)}
-          />
-        </View>
-      </ScrollView>
+      <AuthScreen title="Confirma tu correo" onBack={() => setConfirmEmail(null)}>
+        <OtpForm
+          email={confirmEmail}
+          onVerify={(code) => authService.verifySignupOtp(confirmEmail, code)}
+          onResend={() => authService.resendSignupOtp(confirmEmail)}
+        />
+      </AuthScreen>
     );
   }
 
   return (
-    <ScrollView className="flex-1 bg-white">
-      <View className="flex-1 px-6 py-12">
-        {/* Logo */}
-        <View className="items-center mb-8">
-          <Image
-            source={require('@/assets/images/logo-Kiwi.png')}
-            className="w-32 h-32"
-            resizeMode="contain"
-          />
-        </View>
-
-        {/* Title */}
-        <Text className="text-2xl font-bold text-center text-gray-900 mb-8">
-          Login to your Account
-        </Text>
-
-        {/* Email Input */}
-        <View className="mb-4">
-          <Input
-            placeholder="Email"
-            value={email}
-            onChangeText={(text) => {
-              setEmail(text);
-              setEmailError('');
-            }}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            error={emailError}
-          />
-        </View>
-
-        {/* Password Input */}
-        <View className="mb-4">
-          <Input
-            placeholder="Password"
-            value={password}
-            onChangeText={(text) => {
-              setPassword(text);
-              setPasswordError('');
-            }}
-            secureTextEntry
-            error={passwordError}
-          />
-        </View>
-
-        {/* Forgot Password Link */}
-        <View className="mb-6">
-          <Pressable onPress={() => router.push('/forgot-password')}>
-            <Text className="text-sm text-primary text-right">
-              ¿olvidaste tu contraseña?
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Sign In Button */}
-        <Button
-          variant="primary"
-          size="lg"
-          onPress={handleLogin}
-          className="mb-6"
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            'Sign in'
-          )}
-        </Button>
-
-        {/* Divider */}
-        <View className="flex-row items-center mb-6">
-          <View className="flex-1 h-px bg-gray-300" />
-          <Text className="mx-4 text-sm text-gray-500">Or sign in with</Text>
-          <View className="flex-1 h-px bg-gray-300" />
-        </View>
-
-        {/* Social Login Buttons */}
-        <View className="flex-row justify-center gap-4 mb-8">
-          <Pressable
-            onPress={() => handleSocialLogin('Google')}
-            className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-          >
-            <AntDesign name="google" size={24} color="#DB4437" />
-          </Pressable>
-
-          <Pressable
-            onPress={() => handleSocialLogin('Facebook')}
-            className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-          >
-            <FontAwesome name="facebook" size={24} color="#1877F2" />
-          </Pressable>
-
-          <Pressable
-            onPress={() => handleSocialLogin('Twitter')}
-            className="w-14 h-14 rounded-full border border-gray-300 items-center justify-center active:bg-gray-100"
-          >
-            <AntDesign name="twitter" size={24} color="#1DA1F2" />
-          </Pressable>
-        </View>
-
-        {/* Sign Up Link */}
-        <View className="flex-row justify-center">
-          <Text className="text-gray-600">Don&apos;t have an account? </Text>
-          <Pressable onPress={() => router.push('/signup')}>
-            <Text className="text-primary font-semibold">Sign up</Text>
-          </Pressable>
-        </View>
-      </View>
-    </ScrollView>
+    <AuthScreen title="Hola de nuevo" subtitle="Compra y vende con custodia hasta la entrega. Demo: no se mueve dinero real.">
+      <Input
+        label="Correo"
+        icon={Mail}
+        placeholder="nombre@correo.com"
+        value={email}
+        onChangeText={(text) => {
+          setEmail(text);
+          setEmailError('');
+        }}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        error={emailError}
+      />
+      <Input
+        label="Contraseña"
+        icon={Lock}
+        placeholder="Tu contraseña"
+        value={password}
+        onChangeText={(text) => {
+          setPassword(text);
+          setPasswordError('');
+        }}
+        secureTextEntry
+        autoCapitalize="none"
+        autoComplete="current-password"
+        error={passwordError}
+      />
+      <Text
+        accessibilityRole="link"
+        onPress={() => router.push('/forgot-password')}
+        className="-my-2 self-end py-3 font-semibold text-sm text-primary-dark"
+      >
+        ¿Olvidaste tu contraseña?
+      </Text>
+      <Button size="lg" onPress={handleLogin} loading={isLoading}>Iniciar sesión</Button>
+      <AuthLink text="¿No tienes cuenta?" action="Regístrate" onPress={() => router.push('/signup')} />
+    </AuthScreen>
   );
 }
