@@ -70,3 +70,10 @@ redis_data/
 # Archivos pid de celery worker (si los corres local sin docker)
 celerybeat-schedule
 celerybeat.pid
+# ========================
+# SDD / SUPABASE
+# ========================
+.atl/
+node_modules/
+supabase/.temp/
+supabase/.branches/
