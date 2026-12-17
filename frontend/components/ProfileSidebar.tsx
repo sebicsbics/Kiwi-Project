@@ -1,5 +1,5 @@
 import { View, Text, Pressable, Modal, Animated, Dimensions } from 'react-native';
-import { useState, useRef, useEffect } from 'react';
+import { useRef, useEffect } from 'react';
 import { 
   X, 
   User as UserIcon, 
@@ -61,8 +61,7 @@ export default function ProfileSidebar({ visible, onClose }: ProfileSidebarProps
 
   const handleLogout = () => {
     onClose();
-    logout();
-    router.replace('/login');
+    logout(); // the root layout guard redirects to /login once the session is gone
   };
 
   const getKYCBadge = () => {
@@ -95,8 +94,14 @@ export default function ProfileSidebar({ visible, onClose }: ProfileSidebarProps
       },
     };
 
-    const badge = badges[user.kyc_status as keyof typeof badges];
-    if (!badge) return null;
+    const badge = user.kyc_status
+      ? badges[user.kyc_status]
+      : {
+          icon: <AlertTriangle size={16} color="#6B7280" strokeWidth={2} />,
+          text: 'Estado no disponible',
+          bgColor: 'bg-gray-100',
+          textColor: 'text-gray-600',
+        };
 
     return (
       <View className={`flex-row items-center gap-2 px-3 py-2 rounded-full ${badge.bgColor} self-start`}>
@@ -146,6 +151,8 @@ export default function ProfileSidebar({ visible, onClose }: ProfileSidebarProps
         {/* Header */}
         <View className="pt-12 px-6 pb-6 bg-gray-50">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar menú"
             onPress={onClose}
             className="w-10 h-10 rounded-full bg-white items-center justify-center mb-6 self-end shadow-sm"
           >

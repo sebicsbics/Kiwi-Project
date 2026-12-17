@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 interface ImageUploadProps {
   label: string;
-  onImageSelected: (uri: string) => void;
+  onImageSelected: (uri: string, asset?: { mimeType?: string | null; fileSize?: number | null }) => void;
   imageUri?: string;
   validationMessage?: string;
   validationStatus?: 'success' | 'error' | 'warning' | null;
@@ -38,10 +38,11 @@ export function ImageUpload({
       });
 
       if (!result.canceled && result.assets[0]) {
-        onImageSelected(result.assets[0].uri);
+        const { uri, mimeType, fileSize } = result.assets[0];
+        onImageSelected(uri, { mimeType, fileSize });
       }
-    } catch (error) {
-      console.error('Error picking image:', error);
+    } catch {
+      // Not logged: in the identity-document flow the error may carry a file URI.
     } finally {
       setIsLoading(false);
     }
@@ -106,6 +107,8 @@ export function ImageUpload({
             resizeMode="cover"
           />
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quitar imagen"
             onPress={removeImage}
             className="absolute top-2 right-2 bg-red-500 rounded-full p-2"
           >

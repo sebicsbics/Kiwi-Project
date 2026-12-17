@@ -22,7 +22,7 @@ function baseUser(u: SupabaseUser): User {
     full_name: meta.full_name ?? null,
     phone: meta.phone ?? null,
     ci_number: null,
-    kyc_status: 'not_submitted',
+    kyc_status: null,
   };
 }
 
@@ -33,7 +33,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(async (id: string) => {
     try {
       const profile = await authService.getProfile(id);
-      setUser((prev) => (prev && prev.id === id ? { ...prev, ...profile } : prev));
+      // A failed lookup (null) must not erase a status we already know.
+      setUser((prev) => (prev && prev.id === id ? { ...prev, ...profile, kyc_status: profile.kyc_status ?? prev.kyc_status } : prev));
     } catch (error) {
       console.warn('No se pudo cargar el perfil:', error);
     }

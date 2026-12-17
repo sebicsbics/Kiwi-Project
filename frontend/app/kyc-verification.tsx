@@ -1,5 +1,5 @@
-import { View, Text, ScrollView, Alert, Image } from 'react-native';
-import { useState } from 'react';
+import { View, Text, ScrollView, Alert, Image, ActivityIndicator } from 'react-native';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,11 @@ import {
   HelpModal,
   type DocumentType 
 } from '@/components/ui';
+import { useAuth } from '@/contexts/AuthContext';
+import { useSingleFlight } from '@/lib/singleFlight';
+import { latestSubmission, submitKyc, KycServiceError, type KycSubmission } from '@/services/kyc';
+import { photoProblem } from '@/utils/photos';
+import { effectiveKycStatus } from '@/utils/kycStatus';
 
 type VerificationStep = 'document-type' | 'document-upload' | 'selfie' | 'complete';
 
@@ -20,23 +25,55 @@ interface ValidationState {
   status: 'success' | 'error' | 'warning' | null;
 }
 
+type Picked = { uri: string; mimeType?: string | null; fileSize?: number | null };
+
+const SERVICE_TYPE = { 'id-card': 'CI', passport: 'Passport', 'driver-license': 'License' } as const;
+
+// Format and size checks are the real ones (same as listing photos); nothing about the document itself is verified here.
+function validate(img: Picked): ValidationState {
+  const problem = photoProblem(img, 1);
+  return problem
+    ? { message: problem.replace(/^Foto 1: /, '').replace(/^./, c => c.toUpperCase()), status: 'error' }
+    : { message: 'Imagen lista para enviar', status: 'success' };
+}
+
 export default function KYCVerification() {
+  const { user, refreshUser } = useAuth();
+  const uid = user?.id;
   const [currentStep, setCurrentStep] = useState<VerificationStep>('document-type');
   const [documentType, setDocumentType] = useState<DocumentType | null>(null);
-  const [frontImage, setFrontImage] = useState('');
-  const [backImage, setBackImage] = useState('');
-  const [selfieImage, setSelfieImage] = useState('');
+  const [front, setFront] = useState<Picked | null>(null);
+  const [back, setBack] = useState<Picked | null>(null);
+  const [selfie, setSelfie] = useState<Picked | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  
-  const [frontValidation, setFrontValidation] = useState<ValidationState>({ 
-    message: '', 
-    status: null 
-  });
-  const [backValidation, setBackValidation] = useState<ValidationState>({ 
-    message: '', 
-    status: null 
-  });
+  const flight = useSingleFlight();
+
+  // The server does not prevent duplicate submissions, so the form is only offered when BOTH the profile
+  // status and the latest submission are known (a verified profile must never see the form).
+  const [latest, setLatest] = useState<KycSubmission | null>(null);
+  const [check, setCheck] = useState<'loading' | 'ok' | 'error'>('loading');
+  const refreshRef = useRef(refreshUser); // keeps checkStatus stable: refreshUser changes whenever user does
+  refreshRef.current = refreshUser;
+  const checkStatus = useCallback(async () => {
+    if (!uid) return;
+    setCheck('loading');
+    try {
+      const [submission] = await Promise.all([latestSubmission(uid), refreshRef.current()]);
+      setLatest(submission);
+      setCheck('ok');
+    } catch {
+      setCheck('error');
+    }
+  }, [uid]);
+  useEffect(() => {
+    checkStatus();
+  }, [checkStatus]);
+  const status = user && check === 'ok' ? effectiveKycStatus(user.kyc_status, latest?.status ?? null) : null;
+  const canSubmit = status === 'not_submitted' || status === 'rejected';
+
+  const frontValidation = front ? validate(front) : { message: '', status: null };
+  const backValidation = back ? validate(back) : { message: '', status: null };
 
   // Calculate progress based on current step
   const getProgress = () => {
@@ -44,49 +81,15 @@ export default function KYCVerification() {
       case 'document-type':
         return documentType ? 25 : 0;
       case 'document-upload':
-        if (frontImage && backImage) return 75;
-        if (frontImage || backImage) return 50;
+        if (front && back) return 75;
+        if (front || back) return 50;
         return 25;
       case 'selfie':
-        return selfieImage ? 100 : 75;
+        return selfie ? 100 : 75;
       case 'complete':
         return 100;
       default:
         return 0;
-    }
-  };
-
-  const validateImage = (uri: string, type: 'front' | 'back') => {
-    // Simulate image validation
-    setTimeout(() => {
-      const validation: ValidationState = {
-        message: 'Imagen cargada correctamente',
-        status: 'success'
-      };
-      
-      if (type === 'front') {
-        setFrontValidation(validation);
-      } else {
-        setBackValidation(validation);
-      }
-    }, 500);
-  };
-
-  const handleFrontImageSelect = (uri: string) => {
-    setFrontImage(uri);
-    if (uri) {
-      validateImage(uri, 'front');
-    } else {
-      setFrontValidation({ message: '', status: null });
-    }
-  };
-
-  const handleBackImageSelect = (uri: string) => {
-    setBackImage(uri);
-    if (uri) {
-      validateImage(uri, 'back');
-    } else {
-      setBackValidation({ message: '', status: null });
     }
   };
 
@@ -102,19 +105,16 @@ export default function KYCVerification() {
     setCurrentStep('document-upload');
   };
 
-  const handleUploadDocuments = async () => {
-    if (!frontImage || !backImage) {
+  const handleContinueToSelfie = () => {
+    if (!front || !back) {
       Alert.alert('Error', 'Por favor sube ambas imágenes del documento');
       return;
     }
-
-    setIsUploading(true);
-    
-    // Simulate upload process
-    setTimeout(() => {
-      setIsUploading(false);
-      setCurrentStep('selfie');
-    }, 2000);
+    if (validate(front).status === 'error' || validate(back).status === 'error') {
+      Alert.alert('Imagen no válida', 'Revisa el formato (JPG, PNG o WebP) y el tamaño (máximo 5 MB) de las imágenes.');
+      return;
+    }
+    setCurrentStep('selfie');
   };
 
   const handleTakeSelfie = async () => {
@@ -134,33 +134,35 @@ export default function KYCVerification() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        setSelfieImage(result.assets[0].uri);
+        const { uri, mimeType, fileSize } = result.assets[0];
+        setSelfie({ uri, mimeType, fileSize });
       }
-    } catch (error) {
-      console.error('Error taking selfie:', error);
+    } catch {
       Alert.alert('Error', 'No se pudo tomar la selfie');
     }
   };
 
-  const handleCompleteSelfie = async () => {
-    if (!selfieImage) {
-      Alert.alert('Error', 'Por favor toma una selfie para continuar');
-      return;
-    }
-
-    setIsUploading(true);
-    
-    // Simulate final upload
-    setTimeout(() => {
-      setIsUploading(false);
-      setCurrentStep('complete');
-    }, 2000);
-  };
+  const handleCompleteSelfie = () =>
+    flight(async () => {
+      if (!uid || !documentType || !front || !back || !selfie) return;
+      setIsUploading(true);
+      try {
+        await submitKyc(uid, { documentType: SERVICE_TYPE[documentType], front, back, selfie });
+        setCurrentStep('complete'); // only reached if the insert succeeded
+        await checkStatus();
+      } catch (err) {
+        Alert.alert('No se pudo enviar', err instanceof KycServiceError ? err.message : 'Ocurrió un error. Inténtalo de nuevo.');
+        // The insert may have been committed with the response lost: re-check so an existing pending row hides the form.
+        await checkStatus();
+      } finally {
+        setIsUploading(false);
+      }
+    });
 
   const handleFinish = () => {
     Alert.alert(
-      'Verificación Completada',
-      'Tu verificación ha sido enviada. Recibirás una notificación cuando sea aprobada.',
+      'Verificación enviada',
+      'Tus documentos fueron enviados y están en revisión. Este proceso puede tardar hasta 24 horas.',
       [
         {
           text: 'OK',
@@ -191,6 +193,7 @@ export default function KYCVerification() {
           <Button
             variant="outline"
             size="sm"
+            accessibilityLabel="Volver"
             onPress={() => router.back()}
             className="mr-3 w-10 h-10 rounded-full p-0"
           >
@@ -202,6 +205,7 @@ export default function KYCVerification() {
           <Button
             variant="outline"
             size="sm"
+            accessibilityLabel="Ayuda"
             onPress={() => setShowHelp(true)}
             className="w-10 h-10 rounded-full p-0"
           >
@@ -227,8 +231,40 @@ export default function KYCVerification() {
       />
 
       <ScrollView className="flex-1 px-6 py-6">
+        {currentStep !== 'complete' && status === null && (
+          <View className="items-center py-8">
+            {check === 'loading' ? (
+              <ActivityIndicator size="large" color="#00B4D8" />
+            ) : (
+              <>
+                <Text className="text-gray-600 text-center mb-4">No se pudo consultar el estado de tu verificación.</Text>
+                <Button onPress={checkStatus}>Reintentar</Button>
+              </>
+            )}
+          </View>
+        )}
+
+        {currentStep !== 'complete' && (status === 'pending' || status === 'verified') && (
+          <Card>
+            <Text className="text-white text-base leading-6">
+              {status === 'verified'
+                ? 'Tu identidad ya está verificada.'
+                : 'Tu verificación está en revisión. Te avisaremos cuando termine; puede tardar hasta 24 horas.'}
+            </Text>
+          </Card>
+        )}
+
+        {currentStep !== 'complete' && status === 'rejected' && currentStep === 'document-type' && (
+          <Card className="mb-6">
+            <Text className="text-white text-base leading-6">
+              Tu verificación anterior fue rechazada
+              {latest?.rejection_reason ? `: ${latest.rejection_reason}` : '.'} Puedes enviar tus documentos de nuevo.
+            </Text>
+          </Card>
+        )}
+
         {/* Document Type Selection */}
-        {currentStep === 'document-type' && (
+        {canSubmit && currentStep === 'document-type' && (
           <View>
             <Card className="mb-7">
               <Text className="text-white text-base leading-6">
@@ -254,7 +290,7 @@ export default function KYCVerification() {
         )}
 
         {/* Document Upload */}
-        {currentStep === 'document-upload' && (
+        {canSubmit && currentStep === 'document-upload' && (
           <View>
             <Card className="mb-6">
               <View className="flex-row items-start">
@@ -274,33 +310,33 @@ export default function KYCVerification() {
 
             <ImageUpload
               label={`Anverso del ${getDocumentLabel()}`}
-              onImageSelected={handleFrontImageSelect}
-              imageUri={frontImage}
+              onImageSelected={(uri, asset) => setFront(uri ? { uri, ...asset } : null)}
+              imageUri={front?.uri}
               validationMessage={frontValidation.message}
               validationStatus={frontValidation.status}
             />
 
             <ImageUpload
               label={`Reverso del ${getDocumentLabel()}`}
-              onImageSelected={handleBackImageSelect}
-              imageUri={backImage}
+              onImageSelected={(uri, asset) => setBack(uri ? { uri, ...asset } : null)}
+              imageUri={back?.uri}
               validationMessage={backValidation.message}
               validationStatus={backValidation.status}
             />
 
             <Button
               size="lg"
-              onPress={handleUploadDocuments}
-              disabled={!frontImage || !backImage || isUploading}
-              className={`w-full ${(!frontImage || !backImage || isUploading) ? 'opacity-50' : ''}`}
+              onPress={handleContinueToSelfie}
+              disabled={!front || !back}
+              className={`w-full ${!front || !back ? 'opacity-50' : ''}`}
             >
-              {isUploading ? 'Subiendo documentos...' : 'Subir Documentos'}
+              Continuar
             </Button>
           </View>
         )}
 
         {/* Selfie Capture */}
-        {currentStep === 'selfie' && (
+        {canSubmit && currentStep === 'selfie' && (
           <View>
             <Card className="mb-6">
               <View className="flex-row items-start">
@@ -319,7 +355,7 @@ export default function KYCVerification() {
               </View>
             </Card>
 
-            {!selfieImage ? (
+            {!selfie ? (
               <Button
                 size="lg"
                 onPress={handleTakeSelfie}
@@ -339,14 +375,15 @@ export default function KYCVerification() {
                 </Text>
                 <View className="relative">
                   <Image
-                    source={{ uri: selfieImage }}
+                    source={{ uri: selfie.uri }}
                     className="w-full aspect-[3/4] rounded-xl"
                     resizeMode="cover"
                   />
                   <Button
                     variant="outline"
                     size="sm"
-                    onPress={() => setSelfieImage('')}
+                    accessibilityLabel="Tomar otra selfie"
+                    onPress={() => setSelfie(null)}
                     className="absolute top-2 right-2 bg-white"
                   >
                     <Ionicons name="refresh" size={20} color="#6FA830" />
@@ -355,20 +392,20 @@ export default function KYCVerification() {
                 <View className="flex-row items-center mt-3 bg-green-50 p-3 rounded-lg">
                   <Ionicons name="checkmark-circle" size={20} color="#16A34A" />
                   <Text className="text-green-700 text-sm ml-2">
-                    Selfie capturada correctamente
+                    Selfie capturada
                   </Text>
                 </View>
               </View>
             )}
 
-            {selfieImage && (
+            {selfie && (
               <Button
                 size="lg"
                 onPress={handleCompleteSelfie}
                 disabled={isUploading}
                 className={`w-full ${isUploading ? 'opacity-50' : ''}`}
               >
-                {isUploading ? 'Procesando...' : 'Completar Verificación'}
+                {isUploading ? 'Enviando...' : 'Enviar verificación'}
               </Button>
             )}
           </View>
@@ -382,12 +419,12 @@ export default function KYCVerification() {
             </View>
             
             <Text className="text-2xl font-bold text-gray-900 mb-3 text-center">
-              ¡Verificación Completada!
+              ¡Verificación enviada!
             </Text>
             
             <Text className="text-gray-600 text-center mb-8 px-4">
-              Tu verificación ha sido enviada exitosamente. 
-              Recibirás una notificación cuando sea aprobada.
+              Tus documentos fueron enviados y están en revisión. 
+              Te avisaremos cuando termine.
             </Text>
 
             <Card className="w-full mb-6">

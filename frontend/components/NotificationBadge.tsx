@@ -1,31 +1,39 @@
 import { View, Text } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { notificationsService } from '@/services/notifications';
-import { storage } from '@/utils/storage';
+import { useAuth } from '@/contexts/AuthContext';
 
 export function NotificationBadge() {
+  const { user } = useAuth();
+  const uid = user?.id;
   const [unreadCount, setUnreadCount] = useState(0);
+  const latest = useRef(0);
 
-  useEffect(() => {
-    loadUnreadCount();
-    
-    // Poll for new notifications every 30 seconds
-    const interval = setInterval(loadUnreadCount, 30000);
-    
-    return () => clearInterval(interval);
+  const refresh = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const count = await notificationsService.unreadCount();
+      if (request === latest.current) setUnreadCount(count);
+    } catch {
+      // keep the last known count
+    }
   }, []);
 
-  const loadUnreadCount = async () => {
-    try {
-      const token = await storage.getAccessToken();
-      if (!token) return;
-      
-      const count = await notificationsService.getUnreadCount(token);
-      setUnreadCount(count);
-    } catch (error) {
-      console.error('Error loading unread count:', error);
-    }
-  };
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh])
+  );
+
+  // Realtime covers new notifications and reads made elsewhere (no polling).
+  useEffect(() => {
+    latest.current++; // drop in-flight responses of the previous user
+    setUnreadCount(0);
+    if (!uid) return;
+    refresh();
+    return notificationsService.subscribe(uid, refresh);
+  }, [uid, refresh]);
 
   if (unreadCount === 0) return null;
 

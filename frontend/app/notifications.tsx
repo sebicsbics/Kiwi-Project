@@ -1,10 +1,10 @@
-import { View, Text, ScrollView, Pressable, ActivityIndicator, RefreshControl } from 'react-native';
-import { useState, useEffect, useCallback } from 'react';
-import { ArrowLeft, Bell, CheckCircle2 } from 'lucide-react-native';
+import { View, Text, ScrollView, Pressable, ActivityIndicator, RefreshControl, Alert } from 'react-native';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { ArrowLeft, Bell } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Button } from '@/components/ui';
 import { notificationsService, type Notification } from '@/services/notifications';
-import { storage } from '@/utils/storage';
+import { useAuth } from '@/contexts/AuthContext';
 
 // Helper to format date
 const formatDate = (dateString: string): string => {
@@ -21,21 +21,23 @@ const formatDate = (dateString: string): string => {
   return date.toLocaleDateString('es-BO', { day: 'numeric', month: 'short' });
 };
 
-// Notification type icons and colors
+// Types come from notify_on_event (migration 06).
 const getNotificationStyle = (type: string): { icon: string; color: string } => {
   switch (type) {
-    case 'FUNDS_LOCKED':
+    case 'joined':
+      return { icon: '🤝', color: 'bg-blue-500' };
+    case 'funded':
       return { icon: '🔒', color: 'bg-blue-500' };
-    case 'PAYMENT_RECEIVED':
-      return { icon: '💰', color: 'bg-green-500' };
-    case 'PRODUCT_SHIPPED':
+    case 'shipped':
       return { icon: '📦', color: 'bg-purple-500' };
-    case 'PRODUCT_RECEIVED':
+    case 'received':
       return { icon: '✅', color: 'bg-green-500' };
-    case 'FUNDS_RELEASED':
+    case 'completed':
       return { icon: '💸', color: 'bg-primary' };
-    case 'DISPUTE_OPENED':
+    case 'disputed':
       return { icon: '⚠️', color: 'bg-red-500' };
+    case 'refunded':
+      return { icon: '↩️', color: 'bg-orange-500' };
     default:
       return { icon: '🔔', color: 'bg-gray-500' };
   }
@@ -55,7 +57,7 @@ function NotificationCard({
     <Pressable
       onPress={onPress}
       className={`bg-white rounded-xl p-4 mb-3 border ${
-        notification.is_read ? 'border-gray-200' : 'border-primary/30 bg-primary/5'
+        notification.read_at ? 'border-gray-200' : 'border-primary/30 bg-primary/5'
       } active:opacity-70`}
     >
       <View className="flex-row">
@@ -68,11 +70,11 @@ function NotificationCard({
         <View className="flex-1">
           <View className="flex-row items-start justify-between mb-1">
             <Text className={`text-base flex-1 ${
-              notification.is_read ? 'text-gray-900' : 'text-gray-900 font-semibold'
+              notification.read_at ? 'text-gray-900' : 'text-gray-900 font-semibold'
             }`}>
               {notification.title}
             </Text>
-            {!notification.is_read && (
+            {!notification.read_at && (
               <View className="w-2 h-2 rounded-full bg-primary ml-2 mt-1.5" />
             )}
           </View>
@@ -81,14 +83,9 @@ function NotificationCard({
             {notification.message}
           </Text>
           
-          <View className="flex-row items-center justify-between">
-            <Text className="text-xs text-gray-500">
-              {notification.contract_title}
-            </Text>
-            <Text className="text-xs text-gray-400">
-              {formatDate(notification.created_at)}
-            </Text>
-          </View>
+          <Text className="text-xs text-gray-400 text-right">
+            {formatDate(notification.created_at)}
+          </Text>
         </View>
       </View>
     </Pressable>
@@ -96,83 +93,65 @@ function NotificationCard({
 }
 
 export default function NotificationsScreen() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { user } = useAuth();
+  const uid = user?.id;
+  const [notifications, setNotifications] = useState<Notification[] | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
 
-  useFocusEffect(
-    useCallback(() => {
-      loadNotifications();
-    }, [])
-  );
-
-  const loadNotifications = async (isRefresh = false) => {
+  // Keeps the list on screen if a refresh fails; ignores responses older than the last request.
+  const load = useCallback(async (isRefresh = false) => {
+    const request = ++latest.current;
+    if (isRefresh) setIsRefreshing(true);
     try {
-      if (isRefresh) {
-        setIsRefreshing(true);
-      } else {
-        setIsLoading(true);
-      }
-
-      const token = await storage.getAccessToken();
-      
-      if (!token) {
-        router.replace('/login');
-        return;
-      }
-
-      const data = await notificationsService.getNotifications(token);
+      const data = await notificationsService.list();
+      if (request !== latest.current) return;
       setNotifications(data);
       setError(null);
     } catch (err: any) {
-      console.error('Error loading notifications:', err);
-      setError(err.message || 'No se pudieron cargar las notificaciones');
+      if (request === latest.current) setError(err.message);
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (request === latest.current) setIsRefreshing(false);
     }
-  };
+  }, []);
 
-  const handleNotificationPress = async (notification: Notification) => {
-    try {
-      const token = await storage.getAccessToken();
-      if (!token) return;
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
-      // Mark as read
-      if (!notification.is_read) {
-        await notificationsService.markAsRead(notification.id, token);
-        
-        // Update local state
-        setNotifications(prev =>
-          prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n)
-        );
-      }
+  useEffect(() => {
+    if (!uid) return;
+    return notificationsService.subscribe(uid, () => load());
+  }, [uid, load]);
 
-      // Navigate to contract tracking
-      router.push(`/contract-tracking?contractId=${notification.contract_id}`);
-    } catch (error) {
-      console.error('Error marking notification as read:', error);
+  const handleNotificationPress = (notification: Notification) => {
+    // Marking as read is best effort and must never block navigation.
+    if (!notification.read_at) {
+      const readAt = new Date().toISOString();
+      notificationsService
+        .markRead(notification.id)
+        .then(() =>
+          setNotifications(prev => prev && prev.map(n => (n.id === notification.id ? { ...n, read_at: readAt } : n)))
+        )
+        .catch(() => {});
     }
+    if (notification.contract_id) router.push(`/contract-tracking?contractId=${notification.contract_id}`);
   };
 
   const handleMarkAllRead = async () => {
     try {
-      const token = await storage.getAccessToken();
-      if (!token) return;
-
-      await notificationsService.markAllAsRead(token);
-      
-      // Update local state
-      setNotifications(prev =>
-        prev.map(n => ({ ...n, is_read: true }))
-      );
-    } catch (error) {
-      console.error('Error marking all as read:', error);
+      await notificationsService.markAllRead();
+      const readAt = new Date().toISOString();
+      setNotifications(prev => prev && prev.map(n => ({ ...n, read_at: n.read_at ?? readAt })));
+    } catch (err: any) {
+      Alert.alert('Error', err.message);
     }
   };
 
-  if (isLoading) {
+  if (!notifications && !error) {
     return (
       <View className="flex-1 bg-gray-50 items-center justify-center">
         <ActivityIndicator size="large" color="#00B4D8" />
@@ -181,7 +160,7 @@ export default function NotificationsScreen() {
     );
   }
 
-  const unreadCount = notifications.filter(n => !n.is_read).length;
+  const unreadCount = (notifications ?? []).filter(n => !n.read_at).length;
 
   return (
     <View className="flex-1 bg-gray-50">
@@ -190,6 +169,8 @@ export default function NotificationsScreen() {
         <View className="flex-row items-center justify-between mb-3">
           <View className="flex-row items-center">
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Volver"
               onPress={() => router.back()}
               className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3"
             >
@@ -219,14 +200,14 @@ export default function NotificationsScreen() {
         )}
       </View>
 
-      {error ? (
+      {!notifications ? (
         <View className="flex-1 items-center justify-center px-6">
           <Bell size={48} color="#9CA3AF" strokeWidth={1.5} />
           <Text className="text-lg font-semibold text-gray-900 mt-4 mb-2">
             Error al cargar
           </Text>
           <Text className="text-gray-600 text-center mb-6">{error}</Text>
-          <Button variant="primary" onPress={() => loadNotifications()}>
+          <Button variant="primary" onPress={() => load()}>
             Reintentar
           </Button>
         </View>
@@ -247,7 +228,7 @@ export default function NotificationsScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
-              onRefresh={() => loadNotifications(true)}
+              onRefresh={() => load(true)}
               tintColor="#00B4D8"
             />
           }
