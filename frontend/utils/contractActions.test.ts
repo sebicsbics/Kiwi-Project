@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { contractActions, timelineStates, disputeReasonProblem } from './contractActions.ts';
 import { CONTRACT_STATUSES } from './contractStatus.ts';
 
-const NONE = { pay: false, ship: false, receive: false, release: false, dispute: false };
+const NONE = { pay: false, leave: false, ship: false, receive: false, release: false, dispute: false };
 
 test('allowed actions for every status and both roles', () => {
   const expected: Record<string, { seller: Partial<typeof NONE>; buyer: Partial<typeof NONE> }> = {
     published: { seller: {}, buyer: {} },
-    joined: { seller: {}, buyer: { pay: true } },
+    joined: { seller: {}, buyer: { pay: true, leave: true } },
     funded: { seller: { ship: true, dispute: true }, buyer: { dispute: true } },
     shipped: { seller: { dispute: true }, buyer: { receive: true, dispute: true } },
     received: { seller: { dispute: true }, buyer: { release: true, dispute: true } },
