@@ -7,29 +7,10 @@ thumbs.db
 .idea/
 *.log
 
-# ========================
-# BACKEND (Python / Django)
-# ========================
-# Entornos virtuales
-backend/venv/
-backend/env/
-backend/virtualenv/
-
-# Archivos compilados de Python (basura)
-__pycache__/
-*.py[cod]
-*$py.class
-
-# Base de datos local (Opcional: descomenta si usas SQLite y no quieres subirla)
-# backend/db.sqlite3
-
 # Variables de entorno y secretos (¡MUY IMPORTANTE!)
-backend/.env
 .env
-
-# Archivos estáticos recolectados (si usas collectstatic)
-backend/staticfiles/
-backend/media/
+.env.*
+!.env.example
 
 # ========================
 # FRONTEND (React Native / Expo)
@@ -56,20 +37,6 @@ frontend/ios/Pods/
 # ========================
 *.tsbuildinfo
 
-# ========================
-# EXTENSIÓN: DOCKER & INFRA
-# ========================
-# Ignorar datos persistentes locales de bases de datos
-.docker-data/
-postgres_data/
-redis_data/
-
-# ========================
-# EXTENSIÓN: CELERY
-# ========================
-# Archivos pid de celery worker (si los corres local sin docker)
-celerybeat-schedule
-celerybeat.pid
 # ========================
 # SDD / SUPABASE
 # ========================
