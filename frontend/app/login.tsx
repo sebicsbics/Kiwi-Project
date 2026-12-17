@@ -76,7 +76,7 @@ export default function Login() {
   }
 
   return (
-    <AuthScreen title="Hola de nuevo" subtitle="Compra y vende con los fondos protegidos hasta la entrega.">
+    <AuthScreen title="Hola de nuevo" subtitle="Compra y vende con custodia hasta la entrega. Demo: no se mueve dinero real.">
       <Input
         label="Correo"
         icon={Mail}

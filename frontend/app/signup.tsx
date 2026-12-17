@@ -103,7 +103,7 @@ export default function SignUp() {
   }
 
   return (
-    <AuthScreen title="Crea tu cuenta" subtitle="Tu dinero queda en custodia hasta que confirmes la entrega." onBack={() => router.back()}>
+    <AuthScreen title="Crea tu cuenta" subtitle="El pago queda en custodia hasta que confirmes la entrega. Demo: no se mueve dinero real." onBack={() => router.back()}>
       <Input
         label="Nombre completo"
         icon={User}

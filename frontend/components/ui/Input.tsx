@@ -14,7 +14,10 @@ interface InputProps extends TextInputProps {
 export function Input({ label, error, helper, icon: Icon, className = '', secureTextEntry, onFocus, onBlur, ...props }: InputProps) {
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
-  const border = error ? 'border-danger' : focused ? 'border-ink' : 'border-line';
+  const border = error ? 'border-danger' : focused ? 'border-ink' : 'border-faint';
+  // Tailwind orders classes by name, not by position: a default only yields if it is left out.
+  const font = /\bfont-/.test(className) ? '' : 'font-sans';
+  const size = /\btext-(\d?xl|lg|sm)\b/.test(className) ? '' : 'text-base';
 
   return (
     <View className="w-full">
@@ -27,7 +30,7 @@ export function Input({ label, error, helper, icon: Icon, className = '', secure
         )}
         <TextInput
           accessibilityLabel={label}
-          className={`min-h-14 min-w-0 flex-1 px-4 py-3 font-sans text-base text-ink ${className}`}
+          className={`min-h-14 min-w-0 flex-1 px-4 py-3 text-ink ${font} ${size} ${className}`}
           placeholderTextColor={colors.muted}
           secureTextEntry={secureTextEntry && hidden}
           onFocus={(e) => { setFocused(true); onFocus?.(e); }}

@@ -163,7 +163,7 @@ export default function Home() {
 
           <View className="mt-8 flex-row items-center gap-2">
             <ShieldCheck size={16} color={colors.primary.light} strokeWidth={2.25} />
-            <Text className="font-medium text-sm text-white/80">Protegido en custodia</Text>
+            <Text className="font-medium text-sm text-white/80">Custodia simulada · compras y ventas</Text>
           </View>
           <Text className="mt-1 font-display text-4xl text-white" numberOfLines={1} adjustsFontSizeToFit>
             {unknownTotal ? '—' : formatBOB(custodyCents(transactions))}

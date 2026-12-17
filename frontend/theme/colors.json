@@ -5,7 +5,7 @@
   "surface": "#F3F6F4",
   "line": "#E1E8E4",
   "muted": "#566573",
-  "faint": "#93A1AB",
+  "faint": "#7F8D97",
   "danger": { "DEFAULT": "#C22E3A", "tint": "#FDECEE" },
   "warning": { "DEFAULT": "#855600", "tint": "#FFF3D1" },
   "info": { "DEFAULT": "#1D5BB8", "tint": "#E7F0FD" },
