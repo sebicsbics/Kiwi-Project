@@ -2,6 +2,17 @@
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
+## Environment variables
+
+The app talks to Supabase through two public variables (set them in your shell or in a local `.env` file, never commit real values):
+
+| Variable | Where to get it |
+| --- | --- |
+| `EXPO_PUBLIC_SUPABASE_URL` | Local: `API_URL` from `npx supabase status` (run at the repo root). Hosted: Project Settings > API > Project URL. |
+| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Local: `ANON_KEY` (or the publishable key) from `npx supabase status`. Hosted: Project Settings > API. Use only the anon/publishable key, never the `service_role` key. |
+
+The app throws a clear error at startup if either is missing. Auth emails (signup confirmation and password reset) use a 6-digit code; locally they appear in Mailpit (`MAILPIT_URL` from `npx supabase status`).
+
 ## Get started
 
 1. Install dependencies
