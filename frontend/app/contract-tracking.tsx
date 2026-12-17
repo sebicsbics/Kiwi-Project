@@ -1,88 +1,50 @@
-import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
-import { useState, useEffect } from 'react';
+import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
+import { useState, useCallback, useRef } from 'react';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { Button } from '@/components/ui';
-import { contractsService, type Contract } from '@/services/legacyContracts';
-import { storage } from '@/utils/storage';
-import { useAuth } from '@/contexts/AuthContext';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { Button, Input } from '@/components/ui';
+import {
+  getContract, subscribeToContracts, confirmShipment, confirmReceipt, openDispute, releaseFunds,
+  ContractServiceError, type Contract,
+} from '@/services/contracts';
+import { useSingleFlight } from '@/lib/singleFlight';
+import { contractActions, timelineStates, disputeReasonProblem, type StepState } from '@/utils/contractActions';
+import { statusInfo } from '@/utils/contractStatus';
+import { outcomeUnknown } from '@/utils/contractErrors';
+import { formatBOB } from '@/utils/money';
 
-// Timeline step configuration
 interface TimelineStep {
   id: string;
-  status: string;
   title: string;
   description: string;
-  number: number;
 }
 
 const TIMELINE_STEPS: TimelineStep[] = [
-  {
-    id: 'created',
-    status: 'AWAITING_PAYMENT',
-    title: 'Creado',
-    description: 'El vendedor ha listado el producto.',
-    number: 1,
-  },
-  {
-    id: 'paid',
-    status: 'LOCKED',
-    title: 'Pagado',
-    description: 'Tu pago está seguro en Kiwi.',
-    number: 2,
-  },
-  {
-    id: 'shipped',
-    status: 'IN_TRANSIT',
-    title: 'Enviado',
-    description: 'El vendedor ha despachado el producto.',
-    number: 3,
-  },
+  { id: 'created', title: 'Creado', description: 'El vendedor publicó el producto.' },
+  { id: 'paid', title: 'Pagado', description: 'El pago simulado está en custodia de Kiwi.' },
+  { id: 'shipped', title: 'Enviado', description: 'El vendedor despachó el producto.' },
   {
     id: 'received',
-    status: 'RELEASED',
-    title: 'Recibido y Fondos liberados',
-    description: 'Has confirmado la recepción del producto y los fondos han sido liberados al vendedor.',
-    number: 4,
+    title: 'Recepción confirmada',
+    description: 'El comprador confirmó que recibió el producto. Los fondos todavía no se liberaron.',
   },
   {
-    id: 'completed',
-    status: 'COMPLETED',
-    title: 'Completado',
-    description: 'La transacción ha finalizado exitosamente.',
-    number: 5,
+    id: 'released',
+    title: 'Fondos liberados',
+    description: 'El comprador liberó los fondos al vendedor y el contrato se completó.',
   },
 ];
-
-// Helper to determine step state
-const getStepState = (step: TimelineStep, currentStatus: string): 'completed' | 'active' | 'pending' => {
-  const statusOrder = ['DRAFT', 'AWAITING_PAYMENT', 'LOCKED', 'IN_TRANSIT', 'RELEASED', 'COMPLETED'];
-  const currentIndex = statusOrder.indexOf(currentStatus);
-  const stepIndex = statusOrder.indexOf(step.status);
-
-  // When funds are released (RELEASED), all previous steps including RELEASED should be completed
-  if (currentStatus === 'RELEASED' && stepIndex <= statusOrder.indexOf('RELEASED')) {
-    return 'completed';
-  }
-
-  // When transaction is completed, all steps should be completed
-  if (currentStatus === 'COMPLETED') {
-    return 'completed';
-  }
-
-  if (stepIndex < currentIndex) return 'completed';
-  if (stepIndex === currentIndex) return 'active';
-  return 'pending';
-};
 
 // Timeline Step Component
 function TimelineStepItem({ 
   step, 
+  index,
   state, 
   isLast 
 }: { 
   step: TimelineStep; 
-  state: 'completed' | 'active' | 'pending'; 
+  index: number;
+  state: StepState; 
   isLast: boolean;
 }) {
   return (
@@ -105,7 +67,7 @@ function TimelineStepItem({
                 state === 'active' ? 'text-white' : 'text-gray-500'
               }`}
             >
-              {step.number}
+              {index + 1}
             </Text>
           </View>
         )}
@@ -143,189 +105,73 @@ function TimelineStepItem({
 }
 
 export default function ContractTrackingScreen() {
-  const { user } = useAuth();
-  const params = useLocalSearchParams();
-  const { contractId } = params;
-  
-  const [contract, setContract] = useState<Contract | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const { contractId } = useLocalSearchParams<{ contractId: string }>();
+  const [loaded, setLoaded] = useState<Contract | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  // An action failed ambiguously and the reload failed too: no action button until a load succeeds.
+  const [unverified, setUnverified] = useState(false);
+  const flight = useSingleFlight();
+  const latest = useRef(0);
+  // Never render a contract that belongs to another route param.
+  const contract = loaded?.id === contractId ? loaded : null;
 
-  useEffect(() => {
-    loadContract();
+  // Keeps data on screen if a refresh fails; ignores responses older than the last request.
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const data = await getContract(contractId);
+      if (request !== latest.current) return;
+      setLoaded(data);
+      setError(null);
+      setUnverified(false);
+    } catch (err) {
+      if (request === latest.current) setError(err instanceof ContractServiceError ? err.message : 'No se pudo cargar el contrato');
+    }
   }, [contractId]);
 
-  const loadContract = async () => {
-    if (!contractId) {
-      setError('ID de contrato no válido');
-      setIsLoading(false);
-      return;
-    }
+  // Refresh on focus plus realtime while focused; cleaned up on blur/unmount.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      return subscribeToContracts(load);
+    }, [load])
+  );
 
-    try {
-      setIsLoading(true);
-      const token = await storage.getAccessToken();
-      
-      if (!token) {
-        Alert.alert('Error', 'Debes iniciar sesión');
-        router.replace('/login');
-        return;
-      }
-
-      const contractData = await contractsService.getContract(parseInt(contractId as string), token);
-      setContract(contractData);
-      setError(null);
-    } catch (err: any) {
-      console.error('Error loading contract:', err);
-      setError(err.message || 'No se pudo cargar el contrato');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleConfirmShipment = () => {
-    Alert.alert(
-      'Confirmar Envío',
-      '¿Confirmas que has enviado el producto al comprador?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          style: 'default',
-          onPress: confirmShipment,
-        },
-      ]
-    );
-  };
-
-  const confirmShipment = async () => {
-    if (!contractId) return;
-
-    try {
+  // After any outcome (even an error) refetch: the server decides the state.
+  const run = (action: () => Promise<void>) =>
+    flight(async () => {
       setIsProcessing(true);
-      const token = await storage.getAccessToken();
-      
-      if (!token) {
-        Alert.alert('Error', 'Debes iniciar sesión');
-        return;
+      try {
+        await action();
+      } catch (err) {
+        if (outcomeUnknown(err instanceof ContractServiceError ? err.code : undefined)) setUnverified(true);
+        Alert.alert('Error', err instanceof ContractServiceError ? err.message : 'Ocurrió un error. Inténtalo de nuevo.');
+      } finally {
+        await load();
+        setIsProcessing(false);
       }
+    });
 
-      const response = await contractsService.confirmShipment(parseInt(contractId as string), token);
-      
-      // Update local contract state
-      setContract(response.contract);
-      
-      Alert.alert('Éxito', 'Envío confirmado. El comprador ha sido notificado.');
-    } catch (err: any) {
-      console.error('Error confirming shipment:', err);
-      Alert.alert('Error', err.message || 'No se pudo confirmar el envío');
-    } finally {
-      setIsProcessing(false);
-    }
+  const confirmThen = (title: string, message: string, action: () => Promise<void>, ok = 'Confirmar') =>
+    Alert.alert(title, message, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: ok, onPress: () => run(action) },
+    ]);
+
+  const submitDispute = () => {
+    const problem = disputeReasonProblem(reason);
+    if (problem) return Alert.alert('Motivo incompleto', problem);
+    setDisputeOpen(false);
+    run(async () => {
+      await openDispute(contractId, reason);
+      setReason('');
+    });
   };
 
-  const handleReleaseFunds = () => {
-    Alert.alert(
-      'Liberar Fondos',
-      '¿Confirmas que recibiste el producto en perfectas condiciones? Esta acción liberará el pago al vendedor.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Confirmar',
-          style: 'default',
-          onPress: releaseFunds,
-        },
-      ]
-    );
-  };
-
-  const releaseFunds = async () => {
-    if (!contractId) return;
-
-    try {
-      setIsProcessing(true);
-      const token = await storage.getAccessToken();
-      
-      if (!token) {
-        Alert.alert('Error', 'Debes iniciar sesión');
-        return;
-      }
-
-      const response = await contractsService.releaseFunds(parseInt(contractId as string), token);
-      
-      // Update local contract state
-      setContract(response.contract);
-      
-      Alert.alert('Éxito', 'Fondos liberados. El vendedor ha sido notificado.');
-    } catch (err: any) {
-      console.error('Error releasing funds:', err);
-      Alert.alert('Error', err.message || 'No se pudo liberar los fondos');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleCompleteContract = () => {
-    Alert.alert(
-      'Finalizar Contrato',
-      '¿Confirmas que has recibido los fondos y deseas finalizar este contrato?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Finalizar',
-          style: 'default',
-          onPress: completeContract,
-        },
-      ]
-    );
-  };
-
-  const completeContract = async () => {
-    if (!contractId) return;
-
-    try {
-      setIsProcessing(true);
-      const token = await storage.getAccessToken();
-      
-      if (!token) {
-        Alert.alert('Error', 'Debes iniciar sesión');
-        return;
-      }
-
-      const response = await contractsService.completeContract(parseInt(contractId as string), token);
-      
-      // Update local contract state
-      setContract(response.contract);
-      
-      Alert.alert('Éxito', 'Contrato finalizado exitosamente.');
-    } catch (err: any) {
-      console.error('Error completing contract:', err);
-      Alert.alert('Error', err.message || 'No se pudo finalizar el contrato');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleReportProblem = () => {
-    Alert.alert(
-      'Reportar Problema',
-      '¿Hay algún problema con el producto o la transacción?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Reportar',
-          style: 'destructive',
-          onPress: () => {
-            // TODO: Implement dispute API call
-            Alert.alert('Próximamente', 'El sistema de disputas estará disponible pronto');
-          },
-        },
-      ]
-    );
-  };
-
-  if (isLoading) {
+  if (!contract && !error) {
     return (
       <View className="flex-1 bg-white items-center justify-center">
         <ActivityIndicator size="large" color="#00B4D8" />
@@ -334,28 +180,27 @@ export default function ContractTrackingScreen() {
     );
   }
 
-  if (error || !contract) {
+  if (!contract) {
     return (
       <View className="flex-1 bg-white items-center justify-center px-6">
         <Text className="text-xl font-bold text-gray-900 mb-2">Error</Text>
-        <Text className="text-gray-600 text-center mb-6">{error || 'Contrato no encontrado'}</Text>
-        <Button variant="primary" onPress={() => router.back()}>
-          Volver
+        <Text className="text-gray-600 text-center mb-6">{error}</Text>
+        <Button variant="primary" onPress={load}>
+          Reintentar
         </Button>
+        <Pressable onPress={() => router.back()} className="py-3">
+          <Text className="text-primary font-semibold">Volver</Text>
+        </Pressable>
       </View>
     );
   }
 
-  // Determine user role
-  const isSeller = user && String(contract.seller.id) === user.id;
-  const isBuyer = user && contract.buyer && String(contract.buyer.id) === user.id;
-  
-  // Button visibility logic
-  const canMakePayment = isBuyer && contract.status === 'AWAITING_PAYMENT';
-  const canConfirmShipment = isSeller && contract.status === 'LOCKED';
-  const canReleaseFunds = isBuyer && (contract.status === 'IN_TRANSIT' || contract.status === 'LOCKED');
-  const canCompleteContract = isSeller && contract.status === 'RELEASED';
-  const canReportProblem = contract.status !== 'COMPLETED' && contract.status !== 'REFUNDED' && contract.status !== 'DRAFT';
+  const can = unverified
+    ? { pay: false, ship: false, receive: false, release: false, dispute: false }
+    : contractActions(contract.my_role, contract.status);
+  const steps = timelineStates(contract.status);
+  const status = statusInfo(contract.status);
+  const otherParty = contract.my_role === 'buyer' ? contract.seller_name : contract.buyer_name;
 
   return (
     <View className="flex-1 bg-white">
@@ -363,56 +208,75 @@ export default function ContractTrackingScreen() {
       <View className="pt-12 px-4 pb-4 border-b border-gray-200">
         <View className="flex-row items-center">
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
             onPress={() => router.back()}
             className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3"
           >
             <ArrowLeft size={24} color="#1A3044" strokeWidth={2} />
           </Pressable>
-          <Text className="text-xl font-bold text-gray-900">
-            Estado de Kiwi
-          </Text>
+          <Text className="text-xl font-bold text-gray-900">Estado de Kiwi</Text>
         </View>
       </View>
 
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         {/* Contract Info */}
         <View className="px-6 py-4 border-b border-gray-100">
-          <Text className="text-sm text-gray-500 mb-1">Contrato</Text>
-          <Text className="text-lg font-semibold text-gray-900 mb-2">
-            {contract.title}
+          <Text className="text-sm text-gray-500 mb-1">
+            {contract.my_role === 'buyer' ? 'Compra' : 'Venta'}
+            {otherParty ? ` · ${contract.my_role === 'buyer' ? 'Vendedor' : 'Comprador'}: ${otherParty}` : ''}
           </Text>
+          <Text className="text-lg font-semibold text-gray-900 mb-2">{contract.title}</Text>
           <View className="flex-row items-center gap-2">
-            <View className="px-3 py-1 bg-primary/10 rounded-full">
-              <Text className="text-sm font-semibold text-primary">
-                {contract.access_code}
-              </Text>
+            <View className={`px-3 py-1 rounded-full ${status.color}`}>
+              <Text className="text-sm font-semibold text-white">{status.text}</Text>
             </View>
-            <Text className="text-sm text-gray-600">
-              Bs.{parseFloat(contract.price).toFixed(2)}
-            </Text>
+            <Text className="text-sm text-gray-600">{formatBOB(contract.price_cents)}</Text>
           </View>
         </View>
 
-        {/* Timeline */}
+        {/* Timeline, or a banner for terminal branches that have no linear path */}
         <View className="px-6 py-6">
-          {TIMELINE_STEPS.map((step, index) => {
-            const state = getStepState(step, contract.status);
-            const isLast = index === TIMELINE_STEPS.length - 1;
-            
-            return (
+          {steps ? (
+            TIMELINE_STEPS.map((step, index) => (
               <TimelineStepItem
                 key={step.id}
                 step={step}
-                state={state}
-                isLast={isLast}
+                index={index}
+                state={steps[index]}
+                isLast={index === TIMELINE_STEPS.length - 1}
               />
-            );
-          })}
+            ))
+          ) : contract.status === 'disputed' ? (
+            <View className="bg-red-50 rounded-xl p-4">
+              <Text className="text-base font-semibold text-red-900 mb-1">Contrato en disputa</Text>
+              <Text className="text-sm text-red-800 leading-5">
+                Se abrió una disputa. Los fondos permanecen en custodia hasta que se resuelva el caso.
+              </Text>
+            </View>
+          ) : (
+            <View className="bg-orange-50 rounded-xl p-4">
+              <Text className="text-base font-semibold text-orange-900 mb-1">Contrato reembolsado</Text>
+              <Text className="text-sm text-orange-800 leading-5">
+                La disputa se resolvió y los fondos fueron devueltos al comprador.
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Actions */}
         <View className="px-6 pb-8 gap-3">
-          {canMakePayment && (
+          {unverified && (
+            <>
+              <Text className="text-sm text-gray-600 text-center">
+                No pudimos confirmar si la acción se aplicó. Actualiza el estado antes de continuar.
+              </Text>
+              <Button variant="primary" size="lg" onPress={() => run(async () => {})} disabled={isProcessing} className="w-full bg-[#1A3044]">
+                Actualizar estado
+              </Button>
+            </>
+          )}
+          {can.pay && (
             <Button
               variant="primary"
               size="lg"
@@ -420,67 +284,69 @@ export default function ContractTrackingScreen() {
               disabled={isProcessing}
               className="w-full bg-[#1A3044]"
             >
-              Realizar Pago
+              Realizar pago simulado
             </Button>
           )}
-          
-          {canConfirmShipment && (
+
+          {can.ship && (
             <Button
               variant="primary"
               size="lg"
-              onPress={handleConfirmShipment}
+              onPress={() =>
+                confirmThen('Confirmar envío', '¿Confirmas que enviaste el producto al comprador?', () => confirmShipment(contract.id))
+              }
               disabled={isProcessing}
               className="w-full bg-[#1A3044]"
             >
-              {isProcessing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                'Confirmar envío'
-              )}
+              {isProcessing ? <ActivityIndicator size="small" color="#FFFFFF" /> : 'Confirmar envío'}
             </Button>
           )}
-          
-          {canReleaseFunds && (
+
+          {can.receive && (
             <Button
               variant="primary"
               size="lg"
-              onPress={handleReleaseFunds}
+              onPress={() =>
+                confirmThen(
+                  'Confirmar recepción',
+                  'Confirmas que recibiste el producto. Esto NO libera el pago: después podrás liberar los fondos en un segundo paso.',
+                  () => confirmReceipt(contract.id)
+                )
+              }
               disabled={isProcessing}
               className="w-full bg-[#1A3044]"
             >
-              {isProcessing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                'Liberar fondos'
-              )}
+              {isProcessing ? <ActivityIndicator size="small" color="#FFFFFF" /> : 'Confirmar recepción'}
             </Button>
           )}
-          
-          {canCompleteContract && (
+
+          {can.release && (
             <Button
               variant="primary"
               size="lg"
-              onPress={handleCompleteContract}
+              onPress={() =>
+                confirmThen(
+                  'Liberar fondos',
+                  'Se liberará el pago al vendedor y el contrato se completará. No se puede deshacer. Es una liberación simulada (demo): no se mueve dinero real.',
+                  () => releaseFunds(contract.id),
+                  'Liberar'
+                )
+              }
               disabled={isProcessing}
               className="w-full bg-green-600"
             >
-              {isProcessing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                'Finalizar contrato'
-              )}
+              {isProcessing ? <ActivityIndicator size="small" color="#FFFFFF" /> : 'Liberar fondos'}
             </Button>
           )}
-          
-          {canReportProblem && (
+
+          {can.dispute && (
             <Pressable
-              onPress={handleReportProblem}
+              accessibilityRole="button"
+              onPress={() => setDisputeOpen(true)}
               disabled={isProcessing}
               className="w-full py-4 rounded-xl bg-red-500 active:opacity-80"
             >
-              <Text className="text-white text-center font-semibold text-base">
-                Reportar un problema
-              </Text>
+              <Text className="text-white text-center font-semibold text-base">Reportar un problema</Text>
             </Pressable>
           )}
         </View>
@@ -489,11 +355,54 @@ export default function ContractTrackingScreen() {
         <View className="px-6 pb-8">
           <View className="bg-blue-50 rounded-xl p-4">
             <Text className="text-sm text-blue-900 leading-5">
-              💡 <Text className="font-semibold">Nota:</Text> Tu pago está seguro en Kiwi hasta que confirmes la recepción del producto. Si hay algún problema, puedes reportarlo en cualquier momento.
+              💡 <Text className="font-semibold">Nota:</Text> El pago es simulado (demo). Los fondos quedan en custodia de Kiwi
+              hasta que el comprador confirme la recepción y, en un segundo paso, los libere. Si hay algún problema, puedes
+              reportarlo mientras el contrato esté en custodia, enviado o recibido.
             </Text>
           </View>
         </View>
       </ScrollView>
+
+      {/* Alert.prompt is iOS-only: a Modal works on both platforms. */}
+      <Modal visible={disputeOpen} transparent animationType="fade" onRequestClose={() => setDisputeOpen(false)}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          className="flex-1 bg-black/50 items-center justify-center px-6"
+        >
+          <View className="bg-white rounded-2xl p-5 w-full">
+            <Text className="text-lg font-bold text-gray-900 mb-1">Reportar un problema</Text>
+            <Text className="text-sm text-gray-600 mb-3">Describe qué ocurrió (entre 10 y 1000 caracteres).</Text>
+            <Input
+              value={reason}
+              onChangeText={setReason}
+              multiline
+              maxLength={1000}
+              numberOfLines={4}
+              textAlignVertical="top"
+              placeholder="Motivo de la disputa"
+              accessibilityLabel="Motivo de la disputa"
+              className="h-28"
+            />
+            <Text className="text-xs text-gray-400 text-right mt-1 mb-4">{reason.length}/1000</Text>
+            <View className="flex-row gap-3">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setDisputeOpen(false)}
+                className="flex-1 py-3 rounded-xl bg-gray-100 active:opacity-80"
+              >
+                <Text className="text-center font-semibold text-gray-700">Cancelar</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={submitDispute}
+                className="flex-1 py-3 rounded-xl bg-red-500 active:opacity-80"
+              >
+                <Text className="text-center font-semibold text-white">Enviar disputa</Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }

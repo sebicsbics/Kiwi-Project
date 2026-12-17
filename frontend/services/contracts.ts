@@ -1,11 +1,13 @@
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
-import { friendlyContractMessage } from '@/utils/contractErrors';
+import { friendlyContractMessage, codeFromFunctionResponse } from '@/utils/contractErrors';
 import { parseAccessCode } from '@/utils/accessCode';
 import { photoProblem, photoPath, MAX_PHOTO_BYTES } from '@/utils/photos';
+import { disputeReasonProblem, type Role } from '@/utils/contractActions';
 import type { ItemCondition } from '@/utils/conditions';
 import type { ContractStatus } from '@/utils/contractStatus';
 
-export type Role = 'seller' | 'buyer';
+export type { Role };
 
 /** Exactly what get_contract returns. access_code and source_* only reach the seller. */
 export interface Contract {
@@ -58,7 +60,8 @@ export class ContractServiceError extends Error {
 
 function fail(error: { code?: string; message?: string }): never {
   const offline = !error.code && /network|fetch/i.test(error.message ?? '');
-  throw new ContractServiceError(offline ? 'network' : error.code);
+  // FSM RPCs raise plain-text errors (illegal_transition has no custom SQLSTATE).
+  throw new ContractServiceError(offline ? 'network' : error.message === 'illegal_transition' ? error.message : error.code);
 }
 
 const BUCKET = 'listings';
@@ -136,3 +139,31 @@ export function subscribeToContracts(onChange: () => void): () => void {
     supabase.removeChannel(channel);
   };
 }
+
+async function rpcVoid(fn: string, args: Record<string, unknown>): Promise<void> {
+  const { error } = await supabase.rpc(fn, args);
+  if (error) fail(error);
+}
+
+export const confirmShipment = (id: string) => rpcVoid('confirm_shipment', { p_id: id });
+export const confirmReceipt = (id: string) => rpcVoid('confirm_receipt', { p_id: id });
+
+export async function openDispute(id: string, reason: string): Promise<void> {
+  const problem = disputeReasonProblem(reason);
+  if (problem) throw new ContractServiceError('reason', problem);
+  await rpcVoid('open_dispute', { p_id: id, p_reason: reason.trim() });
+}
+
+/** Simulated money movement: only the Edge Function can lock or release funds. */
+async function invokeSimulator(id: string, action: 'pay' | 'release'): Promise<void> {
+  const { error } = await supabase.functions.invoke('payment-simulator', { body: { contract_id: id, action } });
+  if (!error) return;
+  if (error instanceof FunctionsHttpError) {
+    const body = await error.context.json().catch(() => null);
+    throw new ContractServiceError(codeFromFunctionResponse(error.context.status, body?.error));
+  }
+  throw new ContractServiceError('network'); // fetch or relay failure: the outcome is unknown, callers must reload
+}
+
+export const payContract = (id: string) => invokeSimulator(id, 'pay');
+export const releaseFunds = (id: string) => invokeSimulator(id, 'release');
