@@ -2,6 +2,8 @@
 -- Writes to contracts/events/payments/notifications happen only through security definer RPCs.
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
+-- The schema-scoped form cannot remove the global PUBLIC EXECUTE default; the role-wide form can.
+alter default privileges for role postgres revoke execute on functions from public, anon, authenticated;
 alter default privileges in schema public revoke all on functions from public, anon, authenticated;
 
 revoke all on all tables in schema public from anon, authenticated;
@@ -43,3 +45,6 @@ create policy notifications_update_own on public.notifications for update to aut
 create policy kyc_select_own on public.kyc_submissions for select to authenticated using (user_id = (select auth.uid()));
 create policy kyc_insert_own on public.kyc_submissions for insert to authenticated
   with check (user_id = (select auth.uid()) and status = 'pending');
+
+-- The event log is append-only even for service_role (triggers cover the owner).
+revoke truncate, update, delete on public.contract_events from service_role;

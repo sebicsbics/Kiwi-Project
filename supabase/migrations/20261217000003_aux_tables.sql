@@ -10,6 +10,8 @@ create table public.payments (
 );
 create unique index payments_one_confirmed_uidx on public.payments (contract_id) where status = 'confirmed';
 
+create index payments_contract_idx on public.payments (contract_id);
+
 create table public.notifications (
   id bigserial primary key,
   user_id uuid not null references public.profiles (id) on delete cascade,
@@ -23,6 +25,8 @@ create table public.notifications (
 create index notifications_unread_idx on public.notifications (user_id) where read_at is null;
 create index notifications_user_created_idx on public.notifications (user_id, created_at desc);
 
+create index notifications_contract_idx on public.notifications (contract_id);
+
 create table public.kyc_submissions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles (id) on delete cascade,
@@ -34,6 +38,8 @@ create table public.kyc_submissions (
   rejection_reason text,
   created_at timestamptz not null default now()
 );
+
+create index kyc_submissions_user_idx on public.kyc_submissions (user_id);
 
 create table public.join_attempts (
   id bigserial primary key,

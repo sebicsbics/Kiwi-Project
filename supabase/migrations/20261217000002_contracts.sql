@@ -5,6 +5,12 @@ begin
   return new;
 end $$;
 
+-- 10 chars from a 32-symbol alphabet without 0/O/1/I (50 bits); 256 % 32 = 0 so no modulo bias.
+create function public.gen_access_code() returns text language sql volatile set search_path = '' as $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '')
+  from (select extensions.gen_random_bytes(10) as b) x, generate_series(0, 9) i
+$$;
+
 create table public.contracts (
   id uuid primary key default gen_random_uuid(),
   seller_id uuid not null references public.profiles (id),
@@ -14,8 +20,8 @@ create table public.contracts (
   price_cents bigint not null check (price_cents > 0),
   currency text not null default 'BOB' check (currency = 'BOB'),
   condition public.item_condition,
-  access_code text not null unique default upper(substr(encode(extensions.gen_random_bytes(5), 'hex'), 1, 8))
-    check (char_length(access_code) = 8),
+  access_code text not null unique default public.gen_access_code()
+    check (access_code ~ '^[A-HJ-NP-Z2-9]{10}$'),
   status public.contract_status not null default 'published',
   -- Stage 2 (marketplace import): nullable until scraping exists.
   source_platform text,
@@ -23,9 +29,11 @@ create table public.contracts (
   external_item_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  check (buyer_id <> seller_id)
+  check (buyer_id <> seller_id),
+  check ((source_platform is null) = (external_item_id is null))
 );
-create unique index contracts_external_item_uidx on public.contracts (source_platform, external_item_id)
+-- Scoped per seller so nobody can squat another seller's marketplace item id.
+create unique index contracts_external_item_uidx on public.contracts (seller_id, source_platform, external_item_id)
   where external_item_id is not null;
 create index contracts_seller_created_idx on public.contracts (seller_id, created_at desc);
 create index contracts_buyer_created_idx on public.contracts (buyer_id, created_at desc);
@@ -58,3 +66,5 @@ begin
 end $$;
 create trigger contract_events_append_only before update or delete on public.contract_events
   for each row execute function public.forbid_event_mutation();
+create trigger contract_events_no_truncate before truncate on public.contract_events
+  for each statement execute function public.forbid_event_mutation();
