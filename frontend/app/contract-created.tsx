@@ -1,23 +1,29 @@
-import { View, Text, ScrollView, Pressable, Share, Alert } from 'react-native';
-import { CheckCircle, Copy, Share2, X } from 'lucide-react-native';
+import { ScrollView, Share, View } from 'react-native';
+import { useState } from 'react';
+import { Check, Copy, Share2 } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
 import * as Clipboard from 'expo-clipboard';
-import { Button } from '@/components/ui';
+import { Button, SeedMark, Text } from '@/components/ui';
+import colors from '@/theme/colors.json';
 
 export default function ContractCreatedScreen() {
   const params = useLocalSearchParams();
   const { contractId, accessCode } = params;
+  const { top, bottom } = useSafeAreaInsets();
+  const [copied, setCopied] = useState(false);
 
   const handleCopyCode = async () => {
     await Clipboard.setStringAsync(accessCode as string);
-    Alert.alert('Copiado', 'Código copiado al portapapeles');
+    setCopied(true);
   };
 
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Mira este producto en Kiwi!\n\nCódigo: ${accessCode}`,
+        message: `Compra este producto en Kiwi con los fondos protegidos.\n\nCódigo: ${accessCode}`,
         title: 'Compartir producto',
       });
     } catch (error) {
@@ -25,121 +31,37 @@ export default function ContractCreatedScreen() {
     }
   };
 
-  const handleViewContract = () => {
-    router.replace(`/product/${contractId}`);
-  };
-
-  const handleClose = () => {
-    router.replace('/home');
-  };
-
   return (
-    <View className="flex-1 bg-white">
-      {/* Header */}
-      <View className="pt-12 px-4 pb-4 border-b border-gray-200">
-        <View className="flex-row items-center justify-between">
-          <View className="w-10" />
-          <Text className="text-xl font-semibold text-gray-900">
-            ¡Contrato Creado!
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" onPress={handleClose} className="w-10 h-10 items-center justify-center">
-            <X size={24} color="#1A3044" strokeWidth={2} />
-          </Pressable>
+    <View className="flex-1 overflow-hidden bg-ink">
+      <StatusBar style="light" />
+      <View pointerEvents="none" className="absolute -right-28 -top-20"><SeedMark size={320} opacity={0.14} /></View>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerClassName="w-full max-w-lg self-center px-5"
+        contentContainerStyle={{ paddingTop: top + 40, paddingBottom: bottom + 24 }}
+      >
+        <View className="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
+          <Check size={28} color={colors.ink} strokeWidth={3} />
         </View>
-      </View>
+        <Text accessibilityRole="header" className="mt-5 font-display text-3xl text-white">Tu producto está publicado</Text>
+        <Text className="mt-2 text-base leading-6 text-white/80">Muestra el QR o comparte el código con tu comprador para que se una.</Text>
 
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-        {/* Success Icon */}
-        <View className="items-center pt-8 pb-6">
-          <View className="w-20 h-20 rounded-full bg-green-100 items-center justify-center mb-4">
-            <CheckCircle size={48} color="#10B981" strokeWidth={2} />
+        <View className="mt-7 items-center rounded-[32px] bg-white p-6">
+          <View accessible accessibilityLabel="Código QR para unirse al contrato">
+            <QRCode value={accessCode as string} size={196} backgroundColor="white" color={colors.ink} />
           </View>
-          <Text className="text-2xl font-bold text-gray-900 mb-2">
-            ¡Publicación exitosa!
-          </Text>
-          <Text className="text-base text-gray-600 text-center px-6">
-            Tu producto ya está disponible. Comparte el código o QR con compradores interesados.
-          </Text>
-        </View>
-
-        {/* QR Code Section */}
-        <View className="px-6 py-6">
-          <View className="bg-white rounded-2xl border-2 border-gray-200 p-6 items-center">
-            <Text className="text-lg font-semibold text-gray-900 mb-4">
-              Código QR
-            </Text>
-            
-            <View className="bg-white p-4 rounded-xl">
-              <QRCode
-                value={accessCode as string}
-                size={200}
-                backgroundColor="white"
-                color="black"
-              />
-            </View>
-
-            <Text className="text-sm text-gray-600 mt-4 text-center">
-              Los compradores pueden escanear este código para unirse a tu contrato
-            </Text>
-          </View>
-        </View>
-
-        {/* Access Code Section */}
-        <View className="px-6 pb-6">
-          <View className="bg-primary/10 rounded-2xl border-2 border-primary/20 p-6">
-            <Text className="text-lg font-semibold text-gray-900 mb-3 text-center">
-              Código de Acceso
-            </Text>
-            
-            <View className="bg-white rounded-xl p-4 mb-4">
-              <Text className="text-3xl font-bold text-primary text-center tracking-widest">
-                {accessCode}
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={handleCopyCode}
-              className="flex-row items-center justify-center gap-2 py-3 bg-white rounded-xl border border-gray-300"
-            >
-              <Copy size={20} color="#1A3044" strokeWidth={2} />
-              <Text className="text-base font-semibold text-gray-900">
-                Copiar código
-              </Text>
-            </Pressable>
-
-            <Text className="text-sm text-gray-600 mt-3 text-center">
-              Los compradores también pueden ingresar este código manualmente
-            </Text>
-          </View>
-        </View>
-
-        {/* Action Buttons */}
-        <View className="px-6 pb-8 gap-3">
-          <Button
-            variant="primary"
-            size="lg"
-            onPress={handleShare}
-            className="flex-row items-center justify-center gap-2"
-          >
-            <Share2 size={20} color="#FFFFFF" strokeWidth={2} />
-            <Text className="text-white font-semibold text-base">
-              Compartir
-            </Text>
+          <View className="my-5 h-px w-full bg-line" />
+          <Text className="text-sm text-muted">Código de acceso</Text>
+          <Text selectable numberOfLines={1} adjustsFontSizeToFit className="mt-1 font-display text-2xl tracking-widest text-ink">{accessCode}</Text>
+          <Button variant="outline" icon={copied ? Check : Copy} onPress={handleCopyCode} className="mt-5 w-full">
+            {copied ? 'Código copiado' : 'Copiar código'}
           </Button>
+        </View>
 
-          <Button
-            variant="outline"
-            size="lg"
-            onPress={handleViewContract}
-          >
-            Ver contrato
-          </Button>
-
-          <Pressable onPress={handleClose} className="py-3">
-            <Text className="text-primary text-center font-semibold">
-              Volver al inicio
-            </Text>
-          </Pressable>
+        <View className="mt-5 gap-3">
+          <Button size="lg" icon={Share2} onPress={handleShare}>Compartir</Button>
+          <Button variant="outline" onPress={() => router.replace(`/product/${contractId}`)}>Ver contrato</Button>
+          <Button variant="secondary" onPress={() => router.replace('/home')}>Volver al inicio</Button>
         </View>
       </ScrollView>
     </View>

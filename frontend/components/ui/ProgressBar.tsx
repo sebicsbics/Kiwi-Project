@@ -1,26 +1,14 @@
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 
-interface ProgressBarProps {
-  progress: number; // 0-100
-  showPercentage?: boolean;
-}
-
-export function ProgressBar({ progress, showPercentage = true }: ProgressBarProps) {
-  const clampedProgress = Math.min(Math.max(progress, 0), 100);
-  
+/** progress: 0-100 */
+export function ProgressBar({ progress }: { progress: number }) {
   return (
-    <View className="w-full">
-      <View className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-        <View 
-          className="h-full bg-primary rounded-full transition-all duration-300"
-          style={{ width: `${clampedProgress}%` }}
-        />
-      </View>
-      {showPercentage && (
-        <Text className="text-xs text-gray-600 mt-1 text-right">
-          {clampedProgress}%
-        </Text>
-      )}
+    <View
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: progress }}
+      className="h-1.5 w-full overflow-hidden rounded-full bg-line"
+    >
+      <View className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
     </View>
   );
 }

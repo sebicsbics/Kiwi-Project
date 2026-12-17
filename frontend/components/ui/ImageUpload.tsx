@@ -1,7 +1,16 @@
-import { View, Text, Pressable, Image, ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
+import { CircleCheck, CircleX, ImagePlus, Trash2, TriangleAlert } from 'lucide-react-native';
+import { IconButton } from './ScreenHeader';
+import { Text } from './Text';
+import colors from '@/theme/colors.json';
+
+const VALIDATION = {
+  success: { icon: CircleCheck, text: 'text-primary-dark', color: colors.primary.dark },
+  error: { icon: CircleX, text: 'text-danger', color: colors.danger.DEFAULT },
+  warning: { icon: TriangleAlert, text: 'text-warning', color: colors.warning.DEFAULT },
+};
 
 interface ImageUploadProps {
   label: string;
@@ -24,7 +33,7 @@ export function ImageUpload({
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     
     if (status !== 'granted') {
-      alert('Se necesitan permisos para acceder a la galería');
+      Alert.alert('Permiso necesario', 'Permite el acceso a tus fotos para elegir la imagen.');
       return;
     }
 
@@ -52,85 +61,42 @@ export function ImageUpload({
     onImageSelected('');
   };
 
-  const getValidationColor = () => {
-    switch (validationStatus) {
-      case 'success':
-        return 'text-green-600';
-      case 'error':
-        return 'text-red-600';
-      case 'warning':
-        return 'text-yellow-600';
-      default:
-        return 'text-gray-600';
-    }
-  };
-
-  const getValidationIcon = () => {
-    switch (validationStatus) {
-      case 'success':
-        return 'checkmark-circle';
-      case 'error':
-        return 'close-circle';
-      case 'warning':
-        return 'warning';
-      default:
-        return null;
-    }
-  };
+  const look = validationStatus ? VALIDATION[validationStatus] : null;
 
   return (
-    <View className="w-full mb-4">
-      <Text className="text-sm font-medium text-gray-700 mb-2">{label}</Text>
-      
+    <View className="w-full">
+      <Text className="mb-2 font-medium text-sm text-ink">{label}</Text>
       {!imageUri ? (
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Subir imagen: ${label}`}
           onPress={pickImage}
           disabled={isLoading}
-          className="w-full h-40 border-2 border-dashed border-gray-300 rounded-xl bg-gray-50 items-center justify-center active:bg-gray-100"
+          className="h-44 w-full items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-primary bg-primary-tint active:opacity-80"
         >
           {isLoading ? (
-            <ActivityIndicator size="large" color="#8BC53F" />
+            <ActivityIndicator color={colors.primary.dark} />
           ) : (
             <>
-              <Ionicons name="cloud-upload-outline" size={48} color="#9CA3AF" />
-              <Text className="text-gray-500 mt-2 text-center px-4">
-                Toca para seleccionar imagen
-              </Text>
+              <ImagePlus size={28} color={colors.primary.dark} strokeWidth={2} />
+              <Text className="font-semibold text-sm text-primary-dark">Elegir imagen</Text>
             </>
           )}
         </Pressable>
       ) : (
-        <View className="relative">
-          <Image
-            source={{ uri: imageUri }}
-            className="w-full h-40 rounded-xl"
-            resizeMode="cover"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Quitar imagen"
-            onPress={removeImage}
-            className="absolute top-2 right-2 bg-red-500 rounded-full p-2"
-          >
-            <Ionicons name="trash-outline" size={20} color="white" />
-          </Pressable>
+        <View>
+          <Image source={{ uri: imageUri }} style={{ width: '100%', height: 176, borderRadius: 24 }} resizeMode="cover" accessibilityLabel={label} />
+          <View className="absolute right-3 top-3">
+            <IconButton icon={Trash2} label={`Quitar imagen: ${label}`} onPress={removeImage} />
+          </View>
         </View>
       )}
-
-      {validationMessage && (
-        <View className="flex-row items-center mt-2">
-          {getValidationIcon() && (
-            <Ionicons 
-              name={getValidationIcon()!} 
-              size={16} 
-              color={validationStatus === 'success' ? '#16A34A' : validationStatus === 'error' ? '#DC2626' : '#CA8A04'} 
-            />
-          )}
-          <Text className={`text-sm ml-1 ${getValidationColor()}`}>
-            {validationMessage}
-          </Text>
+      {validationMessage && look ? (
+        <View className="mt-2 flex-row items-center gap-1.5">
+          <look.icon size={16} color={look.color} strokeWidth={2.25} />
+          <Text className={`flex-1 text-sm ${look.text}`}>{validationMessage}</Text>
         </View>
-      )}
+      ) : null}
     </View>
   );
 }

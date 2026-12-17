@@ -3,6 +3,7 @@ export { Badge, StatusBadge } from './Badge';
 export { Button } from './Button';
 export { Card } from './Card';
 export { Input } from './Input';
+export { Note } from './Note';
 export { ProgressBar } from './ProgressBar';
 export { ScreenHeader, IconButton } from './ScreenHeader';
 export { SeedMark } from './SeedMark';

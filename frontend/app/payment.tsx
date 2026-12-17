@@ -1,14 +1,21 @@
-import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useState, useCallback, useRef } from 'react';
-import { ArrowLeft, Info } from 'lucide-react-native';
+import { CloudOff, FlaskConical, LockKeyhole, PackageCheck, Wallet, type LucideIcon } from 'lucide-react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { Button } from '@/components/ui';
+import { ActionBar, Button, Card, Note, ScreenHeader, SeedMark, StateView, Text } from '@/components/ui';
 import { getContract, payContract, ContractServiceError, type Contract } from '@/services/contracts';
 import { outcomeUnknown } from '@/utils/contractErrors';
 import { useSingleFlight } from '@/lib/singleFlight';
 import { contractActions } from '@/utils/contractActions';
 import { statusInfo } from '@/utils/contractStatus';
 import { formatBOB } from '@/utils/money';
+import colors from '@/theme/colors.json';
+
+const STEPS: { icon: LucideIcon; text: string }[] = [
+  { icon: LockKeyhole, text: 'Kiwi retiene el monto. El vendedor todavía no lo recibe.' },
+  { icon: PackageCheck, text: 'Recibes el producto y confirmas que está bien.' },
+  { icon: Wallet, text: 'Liberas los fondos y el vendedor cobra.' },
+];
 
 export default function PaymentScreen() {
   const { contractId } = useLocalSearchParams<{ contractId: string }>();
@@ -77,105 +84,75 @@ export default function PaymentScreen() {
       await load();
     });
 
-  if (!contract && !error) {
-    return (
-      <View className="flex-1 bg-white items-center justify-center">
-        <ActivityIndicator size="large" color="#00B4D8" />
-        <Text className="text-gray-600 mt-4">Cargando información de pago...</Text>
-      </View>
-    );
-  }
-
   if (!contract) {
     return (
-      <View className="flex-1 bg-white items-center justify-center px-6">
-        <Text className="text-xl font-bold text-gray-900 mb-2">Error</Text>
-        <Text className="text-gray-600 text-center mb-6">{error}</Text>
-        <Button variant="primary" onPress={() => load()}>
-          Reintentar
-        </Button>
-        <Pressable onPress={() => router.back()} className="py-3">
-          <Text className="text-primary font-semibold">Volver</Text>
-        </Pressable>
+      <View className="flex-1 bg-surface">
+        <ScreenHeader title="Pago simulado" />
+        {error ? (
+          <StateView icon={CloudOff} title="No pudimos cargar el pago" message={error} actionLabel="Reintentar" onAction={load} />
+        ) : (
+          <StateView title="Cargando el pago" />
+        )}
       </View>
     );
   }
 
   const canPay = contractActions(contract.my_role, contract.status).pay;
-  const trackingHref = `/contract-tracking?contractId=${contract.id}` as const;
 
   return (
-    <View className="flex-1 bg-white">
-      {/* Header */}
-      <View className="pt-12 px-4 pb-4 border-b border-gray-200">
-        <View className="flex-row items-center">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Volver"
-            onPress={() => router.back()}
-            className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3"
-          >
-            <ArrowLeft size={24} color="#1A3044" strokeWidth={2} />
-          </Pressable>
-          <Text className="text-xl font-bold text-gray-900">Pago simulado (demo)</Text>
-        </View>
-      </View>
-
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-        {/* Contract Info */}
-        <View className="px-6 py-6 border-b border-gray-100">
-          <Text className="text-sm text-gray-500 mb-2">Información del Contrato</Text>
-          <Text className="text-xl font-bold text-gray-900 mb-3">{contract.title}</Text>
-          <View className="flex-row items-center justify-between">
-            <Text className="text-sm text-gray-600">Precio:</Text>
-            <Text className="text-lg font-bold text-primary">{formatBOB(contract.price_cents)}</Text>
+    <View className="flex-1 bg-surface">
+      <ScreenHeader title="Pago simulado" />
+      <ScrollView className="flex-1" showsVerticalScrollIndicator={false} contentContainerClassName="gap-4 px-5 pb-8 pt-2">
+        <View className="overflow-hidden rounded-[32px] bg-ink p-6">
+          <View pointerEvents="none" className="absolute -right-16 -top-16"><SeedMark size={200} opacity={0.18} /></View>
+          <Text className="text-sm text-white/80">Total a proteger</Text>
+          <Text className="mt-1 font-display text-4xl text-white" numberOfLines={1} adjustsFontSizeToFit>{formatBOB(contract.price_cents)}</Text>
+          <View className="mt-6 border-t border-white/15 pt-4">
+            <Text className="font-semibold text-base text-white">{contract.title}</Text>
+            <Text className="mt-0.5 text-sm text-white/80">Vende {contract.seller_name || 'Sin nombre'}</Text>
           </View>
         </View>
 
-        <View className="px-6 py-6">
-          <View className="bg-yellow-50 rounded-xl p-4 mb-6 flex-row items-start">
-            <Info size={20} color="#B45309" strokeWidth={2} />
-            <Text className="text-sm text-yellow-900 flex-1 ml-2 leading-5">
-              Pago simulado (demo): no se mueve dinero real. Al confirmar, los fondos simulados quedan en custodia de Kiwi
-              hasta que recibas el producto y liberes el pago.
-            </Text>
-          </View>
+        <Note tone="warning" icon={FlaskConical} title="Es una demostración">No se mueve dinero real en ningún momento.</Note>
 
-          {canPay ? (
-            <Button
-              variant="primary"
-              size="lg"
-              onPress={unverified ? verify : confirmPay}
-              disabled={isPaying}
-              className="w-full bg-[#1A3044]"
-            >
-              {isPaying ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : unverified ? (
-                'Verificar estado del pago'
-              ) : (
-                'Confirmar pago simulado'
-              )}
-            </Button>
-          ) : (
-            <View className="bg-gray-50 rounded-xl p-4">
-              <Text className="text-base text-gray-900 mb-3">
-                {contract.my_role === 'buyer'
-                  ? `Este contrato ya no está pendiente de pago (estado: ${statusInfo(contract.status).text}).`
-                  : 'Solo el comprador puede pagar este contrato.'}
-              </Text>
-              <Button variant="primary" onPress={() => router.replace(trackingHref)}>
-                Ver seguimiento
-              </Button>
+        <Card className="gap-4">
+          <Text accessibilityRole="header" className="font-display text-lg text-ink">Qué pasa al pagar</Text>
+          {STEPS.map(({ icon: Icon, text }) => (
+            <View key={text} className="flex-row items-center gap-3">
+              <View className="h-10 w-10 items-center justify-center rounded-xl bg-primary-tint">
+                <Icon size={20} color={colors.primary.dark} strokeWidth={2} />
+              </View>
+              <Text className="flex-1 text-base leading-6 text-ink">{text}</Text>
             </View>
-          )}
-          {canPay && unverified && (
-            <Text className="text-sm text-gray-600 mt-3 text-center">
-              No pudimos confirmar si el pago se realizó. Verifica el estado antes de reintentar.
-            </Text>
-          )}
-        </View>
+          ))}
+        </Card>
       </ScrollView>
+
+      <ActionBar>
+        {canPay ? (
+          <>
+            {unverified && (
+              <Text className="text-center text-sm text-muted">
+                No pudimos confirmar si el pago se realizó. Verifica el estado antes de reintentar.
+              </Text>
+            )}
+            <Button size="lg" onPress={unverified ? verify : confirmPay} loading={isPaying}>
+              {unverified ? 'Verificar estado del pago' : 'Confirmar pago simulado'}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Text className="text-center text-sm text-muted">
+              {contract.my_role === 'buyer'
+                ? `Este contrato ya no está pendiente de pago (estado: ${statusInfo(contract.status).text}).`
+                : 'Solo el comprador puede pagar este contrato.'}
+            </Text>
+            <Button size="lg" variant="secondary" onPress={() => router.replace(`/contract-tracking?contractId=${contract.id}`)}>
+              Ver seguimiento
+            </Button>
+          </>
+        )}
+      </ActionBar>
     </View>
   );
 }

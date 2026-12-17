@@ -1,94 +1,48 @@
-import { View, Text, ScrollView, Pressable, ActivityIndicator, RefreshControl, Alert } from 'react-native';
+import { Alert, FlatList, Pressable, RefreshControl, View } from 'react-native';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { ArrowLeft, Bell } from 'lucide-react-native';
+import {
+  BadgeCheck, Bell, CheckCheck, CloudOff, Handshake, LockKeyhole, LogOut, PackageCheck, TriangleAlert, Truck, Undo2, type LucideIcon,
+} from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Button } from '@/components/ui';
+import { IconButton, ScreenHeader, StateView, Text } from '@/components/ui';
 import { notificationsService, type Notification } from '@/services/notifications';
 import { useAuth } from '@/contexts/AuthContext';
-
-// Helper to format date
-const formatDate = (dateString: string): string => {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffHours < 1) return 'Hace unos minutos';
-  if (diffHours < 24) return `Hace ${diffHours}h`;
-  if (diffDays < 7) return `Hace ${diffDays}d`;
-  
-  return date.toLocaleDateString('es-BO', { day: 'numeric', month: 'short' });
-};
+import { timeAgo } from '@/utils/dates';
+import colors from '@/theme/colors.json';
 
 // Types come from notify_on_event (migrations 06 and 08).
-const getNotificationStyle = (type: string): { icon: string; color: string } => {
-  switch (type) {
-    case 'joined':
-      return { icon: '🤝', color: 'bg-blue-500' };
-    case 'left':
-      return { icon: '👋', color: 'bg-gray-500' };
-    case 'funded':
-      return { icon: '🔒', color: 'bg-blue-500' };
-    case 'shipped':
-      return { icon: '📦', color: 'bg-purple-500' };
-    case 'received':
-      return { icon: '✅', color: 'bg-green-500' };
-    case 'completed':
-      return { icon: '💸', color: 'bg-primary' };
-    case 'disputed':
-      return { icon: '⚠️', color: 'bg-red-500' };
-    case 'refunded':
-      return { icon: '↩️', color: 'bg-orange-500' };
-    default:
-      return { icon: '🔔', color: 'bg-gray-500' };
-  }
+const LOOK: Record<string, { icon: LucideIcon; box: string; color: string }> = {
+  joined: { icon: Handshake, box: 'bg-info-tint', color: colors.info.DEFAULT },
+  left: { icon: LogOut, box: 'bg-surface', color: colors.muted },
+  funded: { icon: LockKeyhole, box: 'bg-info-tint', color: colors.info.DEFAULT },
+  shipped: { icon: Truck, box: 'bg-violet-tint', color: colors.violet.DEFAULT },
+  received: { icon: PackageCheck, box: 'bg-primary-tint', color: colors.primary.dark },
+  completed: { icon: BadgeCheck, box: 'bg-primary-tint', color: colors.primary.dark },
+  disputed: { icon: TriangleAlert, box: 'bg-danger-tint', color: colors.danger.DEFAULT },
+  refunded: { icon: Undo2, box: 'bg-warning-tint', color: colors.warning.DEFAULT },
 };
+const DEFAULT_LOOK = { icon: Bell, box: 'bg-surface', color: colors.muted };
 
-// Notification Card Component
-function NotificationCard({ 
-  notification, 
-  onPress 
-}: { 
-  notification: Notification; 
-  onPress: () => void;
-}) {
-  const style = getNotificationStyle(notification.type);
-
+function NotificationCard({ notification, onPress }: { notification: Notification; onPress: () => void }) {
+  const { icon: Icon, box, color } = LOOK[notification.type] ?? DEFAULT_LOOK;
+  const unread = !notification.read_at;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${unread ? 'Sin leer. ' : ''}${notification.title}. ${notification.message}`}
       onPress={onPress}
-      className={`bg-white rounded-xl p-4 mb-3 border ${
-        notification.read_at ? 'border-gray-200' : 'border-primary/30 bg-primary/5'
-      } active:opacity-70`}
+      className={`mx-5 mb-3 flex-row gap-3 rounded-3xl border p-4 active:opacity-80 ${unread ? 'border-primary bg-white' : 'border-line bg-white'}`}
     >
-      <View className="flex-row">
-        {/* Icon */}
-        <View className={`w-10 h-10 rounded-full ${style.color} items-center justify-center mr-3`}>
-          <Text className="text-xl">{style.icon}</Text>
+      <View className={`h-11 w-11 items-center justify-center rounded-2xl ${box}`}>
+        <Icon size={20} color={color} strokeWidth={2} />
+      </View>
+      <View className="flex-1">
+        <View className="flex-row items-center gap-2">
+          <Text className="flex-1 font-semibold text-base text-ink">{notification.title}</Text>
+          {unread && <View className="h-2 w-2 rounded-full bg-primary" />}
         </View>
-
-        {/* Content */}
-        <View className="flex-1">
-          <View className="flex-row items-start justify-between mb-1">
-            <Text className={`text-base flex-1 ${
-              notification.read_at ? 'text-gray-900' : 'text-gray-900 font-semibold'
-            }`}>
-              {notification.title}
-            </Text>
-            {!notification.read_at && (
-              <View className="w-2 h-2 rounded-full bg-primary ml-2 mt-1.5" />
-            )}
-          </View>
-          
-          <Text className="text-sm text-gray-600 mb-2 leading-5">
-            {notification.message}
-          </Text>
-          
-          <Text className="text-xs text-gray-400 text-right">
-            {formatDate(notification.created_at)}
-          </Text>
-        </View>
+        <Text className="mt-0.5 text-sm leading-5 text-muted">{notification.message}</Text>
+        <Text className="mt-2 text-xs text-muted">{timeAgo(notification.created_at)}</Text>
       </View>
     </Pressable>
   );
@@ -153,98 +107,37 @@ export default function NotificationsScreen() {
     }
   };
 
-  if (!notifications && !error) {
-    return (
-      <View className="flex-1 bg-gray-50 items-center justify-center">
-        <ActivityIndicator size="large" color="#00B4D8" />
-        <Text className="text-gray-600 mt-4">Cargando notificaciones...</Text>
-      </View>
-    );
-  }
-
   const unreadCount = (notifications ?? []).filter(n => !n.read_at).length;
 
   return (
-    <View className="flex-1 bg-gray-50">
-      {/* Header */}
-      <View className="pt-12 px-4 pb-4 bg-white border-b border-gray-200">
-        <View className="flex-row items-center justify-between mb-3">
-          <View className="flex-row items-center">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Volver"
-              onPress={() => router.back()}
-              className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center mr-3"
-            >
-              <ArrowLeft size={24} color="#1A3044" strokeWidth={2} />
-            </Pressable>
-            <Text className="text-xl font-bold text-gray-900">
-              Notificaciones
-            </Text>
-          </View>
-          
-          {unreadCount > 0 && (
-            <Pressable
-              onPress={handleMarkAllRead}
-              className="px-3 py-1.5 bg-primary/10 rounded-full active:opacity-70"
-            >
-              <Text className="text-sm font-semibold text-primary">
-                Marcar todas leídas
-              </Text>
-            </Pressable>
-          )}
-        </View>
-
-        {unreadCount > 0 && (
-          <Text className="text-sm text-gray-600">
-            {unreadCount} {unreadCount === 1 ? 'notificación nueva' : 'notificaciones nuevas'}
-          </Text>
-        )}
-      </View>
-
+    <View className="flex-1 bg-surface">
+      <ScreenHeader
+        title="Notificaciones"
+        right={unreadCount > 0 ? <IconButton icon={CheckCheck} label="Marcar todas como leídas" onPress={handleMarkAllRead} /> : undefined}
+      />
       {!notifications ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <Bell size={48} color="#9CA3AF" strokeWidth={1.5} />
-          <Text className="text-lg font-semibold text-gray-900 mt-4 mb-2">
-            Error al cargar
-          </Text>
-          <Text className="text-gray-600 text-center mb-6">{error}</Text>
-          <Button variant="primary" onPress={() => load()}>
-            Reintentar
-          </Button>
-        </View>
-      ) : notifications.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <Bell size={64} color="#9CA3AF" strokeWidth={1.5} />
-          <Text className="text-xl font-bold text-gray-900 mt-6 mb-2">
-            Sin notificaciones
-          </Text>
-          <Text className="text-gray-600 text-center">
-            Aquí aparecerán las actualizaciones de tus contratos
-          </Text>
-        </View>
+        error ? (
+          <StateView icon={CloudOff} title="No pudimos cargar tus notificaciones" message={error} actionLabel="Reintentar" onAction={() => load()} />
+        ) : (
+          <StateView title="Cargando notificaciones" />
+        )
       ) : (
-        <ScrollView
-          className="flex-1 px-4 pt-4"
+        <FlatList
+          data={notifications}
+          keyExtractor={(n) => String(n.id)}
+          renderItem={({ item }) => <NotificationCard notification={item} onPress={() => handleNotificationPress(item)} />}
+          ListHeaderComponent={
+            unreadCount > 0 ? <Text className="px-5 pb-3 text-sm text-muted">{unreadCount} sin leer</Text> : null
+          }
+          ListEmptyComponent={
+            <StateView icon={Bell} title="Sin notificaciones" message="Aquí verás los cambios de tus compras y ventas." />
+          }
+          contentContainerStyle={{ paddingTop: 8, paddingBottom: 32 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={() => load(true)}
-              tintColor="#00B4D8"
-            />
+            <RefreshControl refreshing={isRefreshing} onRefresh={() => load(true)} colors={[colors.primary.dark]} tintColor={colors.primary.DEFAULT} />
           }
-        >
-          {notifications.map(notification => (
-            <NotificationCard
-              key={notification.id}
-              notification={notification}
-              onPress={() => handleNotificationPress(notification)}
-            />
-          ))}
-          
-          <View className="h-6" />
-        </ScrollView>
+        />
       )}
     </View>
   );

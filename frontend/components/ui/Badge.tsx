@@ -3,7 +3,7 @@ import { Text } from './Text';
 import { statusInfo, type Tone } from '@/utils/contractStatus';
 
 const TONES: Record<Tone, { box: string; dot: string; text: string }> = {
-  neutral: { box: 'bg-surface', dot: 'bg-faint', text: 'text-muted' },
+  neutral: { box: 'bg-line', dot: 'bg-faint', text: 'text-muted' },
   success: { box: 'bg-primary-tint', dot: 'bg-primary', text: 'text-primary-dark' },
   warning: { box: 'bg-warning-tint', dot: 'bg-warning', text: 'text-warning' },
   info: { box: 'bg-info-tint', dot: 'bg-info', text: 'text-info' },
