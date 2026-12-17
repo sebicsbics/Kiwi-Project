@@ -2,6 +2,10 @@
   "name": "kiwi",
   "private": true,
   "devDependencies": {
-    "supabase": "^3.6.0"
+    "supabase": "^3.6.0",
+    "deno": "^2.9.9"
+  },
+  "scripts": {
+    "test:functions": "deno test --node-modules-dir=none supabase/functions/"
   }
 }
