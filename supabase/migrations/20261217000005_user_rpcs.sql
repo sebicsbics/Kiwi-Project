@@ -1,19 +1,40 @@
 -- User-facing RPCs (security definer). Clients never write contracts directly.
+alter table public.contracts
+  add constraint contracts_description_len check (char_length(description) <= 4000);
+
 create function public.publish_contract(
   p_title text, p_description text, p_price_cents bigint, p_condition public.item_condition, p_photo_paths text[]
 ) returns public.contracts language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid();
   c public.contracts;
+  cname text;
 begin
   if uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
+  if char_length(p_description) > 4000 then
+    raise exception 'description too long (max 4000)' using errcode = '22023';
+  end if;
+  if cardinality(p_photo_paths) > 10 or exists (
+    select 1 from unnest(coalesce(p_photo_paths, '{}')) path
+    where path is null or path not like uid::text || '/%' or path like '%..%'
+      or position(E'\\' in path) > 0 or char_length(path) > 200
+  ) then
+    raise exception 'invalid photo paths (max 10, own folder, no traversal, max 200 chars)' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(uid::text, 1)); -- serialize the cap check per seller
+  if (select count(*) from public.contracts where seller_id = uid
+      and status in ('published', 'joined', 'funded', 'shipped', 'received', 'disputed')) >= 20 then
+    raise exception 'too many active contracts (max 20)' using errcode = '53400';
+  end if;
   for i in 1..5 loop
     begin
       insert into public.contracts (seller_id, title, description, price_cents, condition)
       values (uid, p_title, p_description, p_price_cents, p_condition) returning * into c;
       exit;
     exception when unique_violation then
-      if i = 5 then raise; end if; -- access_code collision: retry with a new code
+      get stacked diagnostics cname = constraint_name;
+      -- retry only on an access_code collision
+      if cname is distinct from 'contracts_access_code_key' or i = 5 then raise; end if;
     end;
   end loop;
   insert into public.contract_photos (contract_id, storage_path, position)
@@ -54,18 +75,23 @@ declare
   r jsonb;
 begin
   if uid is null then raise exception 'not_authenticated' using errcode = '28000'; end if;
-  select to_jsonb(c) - 'seller_id' - 'buyer_id' - 'source_url' || jsonb_build_object(
+  select jsonb_build_object(
+    'id', c.id, 'title', c.title, 'description', c.description, 'price_cents', c.price_cents,
+    'currency', c.currency, 'condition', c.condition, 'status', c.status,
+    'created_at', c.created_at, 'updated_at', c.updated_at,
     'my_role', case when c.seller_id = uid then 'seller' else 'buyer' end,
     'seller_name', sp.full_name, 'buyer_name', bp.full_name,
     'photos', coalesce((select jsonb_agg(storage_path order by position) from public.contract_photos where contract_id = c.id), '[]'))
+    -- seller-only fields
+    || case when c.seller_id = uid then jsonb_build_object(
+      'access_code', c.access_code, 'source_platform', c.source_platform,
+      'source_url', c.source_url, 'external_item_id', c.external_item_id) else '{}' end
   into r
   from public.contracts c
   join public.profiles sp on sp.id = c.seller_id
   left join public.profiles bp on bp.id = c.buyer_id
   where c.id = p_id and uid in (c.seller_id, c.buyer_id);
   if r is null then raise exception 'not_found' using errcode = 'P0002'; end if;
-  -- access_code is only for the seller who shares it
-  if r->>'my_role' = 'buyer' then r := r - 'access_code'; end if;
   return r;
 end $$;
 

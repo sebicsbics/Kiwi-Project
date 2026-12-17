@@ -1,11 +1,13 @@
 begin;
 \ir ../_helpers.psql
-select plan(34);
+select plan(51);
 
 select pg_temp.create_test_user('seller') as s \gset
 select pg_temp.create_test_user('buyer') as b \gset
 select pg_temp.create_test_user('other') as o \gset
 select pg_temp.create_test_user('brute') as x \gset
+select pg_temp.create_test_user('capped') as cp \gset
+update public.profiles set ci_number = '9876543', phone = '71234567' where id = :'s';
 
 -- privileges
 select ok(not has_function_privilege('anon', 'public.join_contract(text)', 'execute'), 'anon cannot join');
@@ -17,7 +19,7 @@ select throws_ok($$select public.join_contract('AAAAAAAAAA')$$, '28000', null, '
 select pg_temp.act_as(:'s');
 select throws_ok($$select public.publish_contract('ab', null, 100, 'new', '{}')$$, '23514', null, 'S2.4 short title rejected');
 select throws_ok($$select public.publish_contract('Bici', null, 0, 'new', '{}')$$, '23514', null, 'S2.4 price must be > 0');
-select lives_ok($$select public.publish_contract('Bici', 'desc', 10000, 'like_new', array['a/1.jpg','a/2.jpg'])$$, 'S2.4a publish ok');
+select lives_ok($$select public.publish_contract('Bici', 'desc', 10000, 'like_new', array[auth.uid()::text || '/1.jpg', auth.uid()::text || '/2.jpg'])$$, 'S2.4a publish ok');
 select is((select count(*)::int from public.contracts where seller_id = auth.uid() and status = 'published'), 1, 'contract published for seller');
 select is((select count(*)::int from public.contract_photos), 2, 'photos stored');
 select is((select count(*)::int from public.contract_events where type = 'published' and actor_id = auth.uid()), 1, 'S2.4b published event');
@@ -70,7 +72,7 @@ reset role;
 select pg_temp.act_as(:'b');
 select is(public.get_contract(:'cid')->>'my_role', 'buyer', 'S2.5e buyer role');
 select is(public.get_contract(:'cid')->>'seller_name', 'seller', 'seller full name only');
-select is(public.get_contract(:'cid')->'photos'->>0, 'a/1.jpg', 'photos in order');
+select is(public.get_contract(:'cid')->'photos'->>0, :'s' || '/1.jpg', 'photos in order');
 select ok(not (public.get_contract(:'cid')::text ~* 'ci_number|phone|email|@test.local'), 'S1.3b no PII leaked');
 reset role;
 select pg_temp.act_as(:'s');
@@ -85,10 +87,47 @@ reset role;
 select pg_temp.act_as(:'s');
 select is((select count(*)::int from public.list_my_transactions()), 2, 'seller lists own contracts');
 select is((select other_party_name from public.list_my_transactions() where id = :'cid'), 'buyer', 'other party name');
-select is((select main_photo_path from public.list_my_transactions() where id = :'cid'), 'a/1.jpg', 'main photo');
+select is((select main_photo_path from public.list_my_transactions() where id = :'cid'), :'s' || '/1.jpg', 'main photo');
 reset role;
 select pg_temp.act_as(:'x');
 select is((select count(*)::int from public.list_my_transactions()), 0, 'stranger lists nothing');
+reset role;
+
+-- review fixes: input validation
+select pg_temp.act_as(:'s');
+select throws_ok(format($$select public.publish_contract('Bici', null, 100, 'new', array['%s/x.jpg'])$$, :'o'), '22023', null, 'foreign photo path rejected');
+select throws_ok($$select public.publish_contract('Bici', null, 100, 'new', array['kyc/x.jpg'])$$, '22023', null, 'kyc path rejected');
+select throws_ok($$select public.publish_contract('Bici', null, 100, 'new', array[auth.uid()::text || '/../x.jpg'])$$, '22023', null, 'traversal rejected');
+select throws_ok($$select public.publish_contract('Bici', null, 100, 'new', array[auth.uid()::text || '/a\b.jpg'])$$, '22023', null, 'backslash rejected');
+select throws_ok($$select public.publish_contract('Bici', null, 100, 'new', array[auth.uid()::text || '/' || repeat('a', 200)])$$, '22023', null, 'long path rejected');
+select throws_ok($$select public.publish_contract('Bici', null, 100, 'new', (select array_agg(auth.uid()::text || '/' || g || '.jpg') from generate_series(1, 11) g))$$, '22023', null, '11 photos rejected');
+select lives_ok($$select public.publish_contract('Bici', null, 100, 'new', (select array_agg(auth.uid()::text || '/' || g || '.jpg') from generate_series(1, 10) g))$$, '10 photos ok');
+select throws_ok($$select public.publish_contract('Bici', repeat('x', 4001), 100, 'new', '{}')$$, '22023', null, 'long description rejected');
+reset role;
+select throws_ok($$insert into public.contracts (seller_id, title, price_cents, description) values ('$$ || :'s' || $$', 'Valid', 1, repeat('x', 4001))$$, '23514', null, 'description table check');
+
+-- per-seller cap
+insert into public.contracts (seller_id, title, price_cents) select :'cp', 'Cap ' || g, 1 from generate_series(1, 19) g;
+select pg_temp.act_as(:'cp');
+select lives_ok($$select public.publish_contract('Veinte', null, 100, 'new', '{}')$$, '20th active contract ok');
+select throws_ok($$select public.publish_contract('Veintiuno', null, 100, 'new', '{}')$$, '53400', null, '21st active contract rejected');
+reset role;
+update public.contracts set status = 'completed' where seller_id = :'cp' and title = 'Cap 1';
+select pg_temp.act_as(:'cp');
+select lives_ok($$select public.publish_contract('Veintiuno', null, 100, 'new', '{}')$$, 'terminal contracts do not count');
+reset role;
+
+-- get_contract allowlist and PII
+select pg_temp.act_as(:'b');
+select ok(not (public.get_contract(:'cid') ? 'access_code'), 'buyer does not get access_code');
+select ok(not (public.get_contract(:'cid')::text like '%9876543%' or public.get_contract(:'cid')::text like '%71234567%'), 'seller ci_number and phone absent for buyer');
+select ok(not (public.get_contract(:'cid') ? 'source_url' or public.get_contract(:'cid') ? 'external_item_id'), 'buyer does not get source fields');
+reset role;
+select pg_temp.act_as(:'s');
+select ok(public.get_contract(:'cid') ? 'access_code', 'seller gets access_code');
+reset role;
+set local role anon;
+select throws_ok($$select public.join_contract('AAAAAAAAAA')$$, '42501', null, 'anon execute denied');
 reset role;
 
 select * from finish();
