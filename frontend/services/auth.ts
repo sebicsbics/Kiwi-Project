@@ -1,8 +1,10 @@
 import { AuthRetryableFetchError, type AuthError } from '@supabase/supabase-js';
 import { supabase, recoverySupabase } from '@/lib/supabase';
 import { friendlyAuthMessage } from '@/utils/authErrors';
+import { effectiveKycStatus, type KycStatus } from '@/utils/kycStatus';
+import { latestSubmission } from '@/services/kyc';
 
-export type KycStatus = 'not_submitted' | 'pending' | 'verified' | 'rejected';
+export type { KycStatus };
 
 export interface User {
   id: string;
@@ -10,7 +12,7 @@ export interface User {
   full_name: string | null;
   phone: string | null;
   ci_number: string | null;
-  kyc_status: KycStatus;
+  kyc_status: KycStatus | null; // null = not known yet or lookup failed
 }
 
 export interface SignUpData {
@@ -81,14 +83,14 @@ export const authService = {
     return { signedIn: !signInError };
   },
 
+  /** kyc_status is derived (verified profile, else latest submission); a failed submission lookup yields null, never a guess. */
   async getProfile(userId: string): Promise<Pick<User, 'full_name' | 'phone' | 'ci_number' | 'kyc_status'>> {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('full_name, phone, ci_number, kyc_status')
-      .eq('id', userId)
-      .single();
+    const [{ data, error }, submission] = await Promise.all([
+      supabase.from('profiles').select('full_name, phone, ci_number, kyc_status').eq('id', userId).single(),
+      latestSubmission(userId).then(s => s?.status ?? null, () => undefined),
+    ]);
     if (error) throw error;
-    return data;
+    return { ...data, kyc_status: effectiveKycStatus(data.kyc_status, submission) };
   },
 
   /** Local scope drops the session before any request, so logout works offline. Errors are ignored on purpose. */
