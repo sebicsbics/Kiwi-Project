@@ -21,7 +21,7 @@ __pycache__/
 *$py.class
 
 # Base de datos local (Opcional: descomenta si usas SQLite y no quieres subirla)
-# backend/db.sqlite3
+backend/db.sqlite3
 
 # Variables de entorno y secretos (¡MUY IMPORTANTE!)
 backend/.env
@@ -70,3 +70,7 @@ redis_data/
 # Archivos pid de celery worker (si los corres local sin docker)
 celerybeat-schedule
 celerybeat.pid
+
+# Cobertura de tests
+.coverage
+htmlcov/
