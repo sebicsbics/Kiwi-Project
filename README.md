@@ -1,49 +1,58 @@
-# 🥝 Kiwi Platform (MVP)
+# Kiwi
 
-> **Plataforma de Escrow y Custodia de Fondos para Transacciones P2P en Bolivia.**
-> *Proyecto de Grado / Tesis de Ingeniería.*
+**Plataforma de custodia de fondos (escrow) para compraventas entre personas en Bolivia.** El comprador paga, Kiwi retiene los fondos y el vendedor los recibe cuando el comprador confirma la entrega y los libera.
 
-![Status](https://img.shields.io/badge/Status-Development-yellow)
-![License](https://img.shields.io/badge/License-MIT-blue)
-![Stack](https://img.shields.io/badge/Stack-Django%20%7C%20React%20Native-green)
+> Proyecto de grado en desarrollo. **El pago es simulado: no se mueve dinero real.**
 
-## 📖 Descripción del Proyecto
+## Cómo funciona
 
-**Kiwi** es una plataforma de intermediación financiera diseñada para eliminar el riesgo de estafas en la compra-venta de productos entre desconocidos.
+1. El vendedor publica un producto y recibe un código de acceso con su QR.
+2. El comprador se une al contrato con ese código.
+3. El comprador paga (simulado) y los fondos quedan en custodia.
+4. El vendedor envía el producto y el comprador confirma la recepción.
+5. El comprador libera los fondos. Mientras están en custodia, cualquiera de los dos puede abrir una disputa.
 
-A diferencia de las billeteras digitales tradicionales, Kiwi opera bajo un modelo de **Pasarela de Custodia (Pass-through)**:
-1.  El comprador paga mediante **QR Bancario** (Interoperable).
-2.  Kiwi asegura los fondos temporalmente (**Locking**).
-3.  Una vez confirmada la entrega del producto, Kiwi dispersa los fondos automáticamente a la cuenta bancaria del vendedor (**Payout**).
+## Puesta en marcha
 
-### 🚀 Características Principales (MVP)
-* **Onboarding Seguro:** Registro con verificación de identidad (KYC) mediante carga de documentos.
-* **Gestión de Acuerdos:** Creación de links de cobro por parte del vendedor.
-* **Pagos QR:** Integración simulada con el sistema financiero nacional (QR Simple/BCB).
-* **Arquitectura Orientada a Eventos:** Procesamiento asíncrono de pagos y notificaciones.
-* **Resolución de Disputas:** Mecanismo de congelamiento de fondos ante reportes de fraude.
+Necesitas Node 22 o superior y Docker en ejecución.
 
----
+```bash
+npm install                  # CLI de Supabase y Deno
+npx supabase start           # base de datos, autenticación y almacenamiento locales
+npx supabase status          # muestra la URL y la clave pública (anon)
 
-## 🛠️ Stack Tecnológico
+cd frontend
+npm install
+npx expo start
+```
 
-El proyecto está construido como un **Monolito Modular** utilizando tecnologías modernas y robustas.
+La app necesita dos variables públicas; consulta [frontend/README.md](frontend/README.md). Los correos con códigos de acceso no salen a internet en local: se leen en el buzón de pruebas que indica `npx supabase status`.
 
-### 📱 Frontend (Mobile App)
-* **Framework:** [React Native](https://reactnative.dev/) vía **Expo SDK**.
-* **Lenguaje:** TypeScript.
-* **Estilos:** [NativeWind](https://www.nativewind.dev/) (Tailwind CSS).
-* **Estado:** Zustand + React Query.
+## Pruebas
 
-### 🔙 Backend (API Core)
-* **Framework:** Python 3.11 + [Django 5](https://www.djangoproject.com/).
-* **API:** Django Rest Framework (DRF).
-* **Base de Datos:** PostgreSQL 15.
-* **Asincronía & Eventos:** Redis 7 + Celery 5.
-* **Contenedorización:** Docker & Docker Compose.
+| Qué se prueba | Comando | Carpeta |
+|---|---|---|
+| Base de datos, permisos y estados del contrato | `npx supabase test db` | raíz |
+| Función de pago simulado | `npm run test:functions` | raíz |
+| Lógica de la app | `npm run test:unit` | `frontend/` |
+| Tipos y estilo | `npx tsc --noEmit` y `npm run lint` | `frontend/` |
 
----
+## Estructura
 
-## 🧩 Arquitectura del Sistema
+| Carpeta | Contenido |
+|---|---|
+| `frontend/` | App móvil: React Native, Expo, TypeScript y NativeWind |
+| `supabase/migrations/` | Esquema, permisos por fila (RLS) y funciones de la base de datos |
+| `supabase/functions/` | Edge Function que simula el pago y la liberación |
+| `supabase/tests/` | Pruebas pgTAP |
 
-Kiwi utiliza una **Arquitectura Híbrida (Event-Driven Modular Monolith)**. Aunque el despliegue es monolítico, los dominios están desacoplados internamente y se comunican mediante eventos.
+## Decisiones de arquitectura
+
+- **La base de datos manda.** La app lee mediante RLS y solo modifica contratos a través de funciones SQL que validan el rol y el estado.
+- **El dinero nunca lo mueve la app.** Solo la Edge Function puede retener o liberar fondos.
+- **Cada cambio de estado deja un evento** que no se puede editar, y de ese evento salen las notificaciones.
+
+## Límites conocidos
+
+- La verificación de identidad y las disputas se registran, pero todavía no hay una pantalla para resolverlas.
+- El resto de los límites del servidor está en [supabase/README.md](supabase/README.md).
