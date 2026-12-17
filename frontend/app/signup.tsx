@@ -3,34 +3,43 @@ import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Input, Button } from '@/components/ui';
 import { AntDesign, FontAwesome } from '@expo/vector-icons';
-import { useAuth } from '@/contexts/AuthContext';
+import { OtpForm } from '@/components/OtpForm';
+import { authService } from '@/services/auth';
+import { useSingleFlight } from '@/lib/singleFlight';
 
 export default function SignUp() {
   const router = useRouter();
-  const { register } = useAuth();
-  const [username, setUsername] = useState('');
+  const once = useSingleFlight();
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [usernameError, setUsernameError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
 
   const validateEmail = (email: string) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     return emailRegex.test(email);
   };
 
-  const handleSignUp = async () => {
+  const handleSignUp = () => once(async () => {
     // Reset errors
-    setUsernameError('');
+    setNameError('');
+    setPhoneError('');
     setEmailError('');
     setPasswordError('');
 
-    // Validate username
-    if (!username) {
-      setUsernameError('Nombre de usuario necesario');
+    if (!fullName.trim()) {
+      setNameError('Nombre completo necesario');
+      return;
+    }
+    if (!/^\+?\d{7,15}$/.test(phone.replace(/[\s-]/g, ''))) {
+      setPhoneError('Ingresa un teléfono válido');
       return;
     }
 
@@ -63,44 +72,39 @@ export default function SignUp() {
     setIsLoading(true);
 
     try {
-      await register({
-        username,
-        email,
+      await authService.signUp({
+        email: email.trim(),
         password,
-        password2: confirmPassword,
+        full_name: fullName.trim(),
+        phone: phone.replace(/[\s-]/g, ''),
       });
-      // Navigation will be handled by _layout.tsx
-      Alert.alert('Éxito', 'Cuenta creada exitosamente');
+      setOtpSent(true);
     } catch (error: any) {
-      let errorMessage = 'Error al crear la cuenta';
-      
-      if (error.data) {
-        if (error.data.username) {
-          errorMessage = Array.isArray(error.data.username) 
-            ? error.data.username[0] 
-            : error.data.username;
-        } else if (error.data.email) {
-          errorMessage = Array.isArray(error.data.email) 
-            ? error.data.email[0] 
-            : error.data.email;
-        } else if (error.data.password) {
-          errorMessage = Array.isArray(error.data.password) 
-            ? error.data.password[0] 
-            : error.data.password;
-        }
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-      
-      Alert.alert('Error', errorMessage);
+      Alert.alert('Error', error.message);
     } finally {
       setIsLoading(false);
     }
-  };
+  });
 
   const handleSocialSignUp = (provider: string) => {
     Alert.alert('Próximamente', `Inicio de sesión con ${provider} estará disponible pronto`);
   };
+
+  if (otpSent) {
+    return (
+      <ScrollView className="flex-1 bg-white">
+        <View className="flex-1 px-6 py-12">
+          <Text className="text-2xl font-bold text-gray-900 mb-2">Confirma tu email</Text>
+          {/* On success the session appears and _layout sends the user to /home */}
+          <OtpForm
+            email={email.trim()}
+            onVerify={(code) => authService.verifySignupOtp(email.trim(), code)}
+            onResend={() => authService.resendSignupOtp(email.trim())}
+          />
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView className="flex-1 bg-white">
@@ -127,17 +131,30 @@ export default function SignUp() {
           Create your Account
         </Text>
 
-        {/* Username Input */}
+        {/* Name Input */}
         <View className="mb-4">
           <Input
-            placeholder="Nombre de usuario"
-            value={username}
+            placeholder="Nombre completo"
+            value={fullName}
             onChangeText={(text) => {
-              setUsername(text);
-              setUsernameError('');
+              setFullName(text);
+              setNameError('');
             }}
-            autoCapitalize="none"
-            error={usernameError}
+            error={nameError}
+          />
+        </View>
+
+        {/* Phone Input */}
+        <View className="mb-4">
+          <Input
+            placeholder="Teléfono"
+            value={phone}
+            onChangeText={(text) => {
+              setPhone(text);
+              setPhoneError('');
+            }}
+            keyboardType="phone-pad"
+            error={phoneError}
           />
         </View>
 

@@ -12,16 +12,12 @@ function RootLayoutNav() {
   useEffect(() => {
     if (isLoading) return;
 
-    const inAuthGroup = segments[0] === '(auth)';
-    const onSignup = segments[0] === 'signup';
-    const onLogin = segments[0] === 'login';
+    // signup/forgot-password own their multi-step flows: no session exists until the OTP is verified.
+    const onPublic = ['login', 'signup', 'forgot-password'].includes(segments[0] ?? '');
 
-    // Don't redirect while on signup page
-    if (onSignup) return;
-
-    if (!isAuthenticated && !inAuthGroup && !onLogin && !onSignup) {
+    if (!isAuthenticated && !onPublic) {
       router.replace('/login');
-    } else if (isAuthenticated && (onLogin || onSignup)) {
+    } else if (isAuthenticated && onPublic) {
       router.replace('/home');
     }
   }, [isAuthenticated, isLoading, segments]);

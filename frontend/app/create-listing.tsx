@@ -140,14 +140,12 @@ export default function CreateListingScreen() {
           <View className="flex-row items-center px-4 py-4 border-b border-gray-100">
             <View className="w-12 h-12 rounded-full bg-primary items-center justify-center">
               <Text className="text-white text-xl font-bold">
-                {user.first_name?.[0] || user.username[0].toUpperCase()}
+                {(user.full_name || user.email)[0].toUpperCase()}
               </Text>
             </View>
             <View className="ml-3 flex-1">
               <Text className="text-base font-semibold text-gray-900">
-                {user.first_name && user.last_name
-                  ? `${user.first_name} ${user.last_name}`
-                  : user.username}
+                {user.full_name || user.email}
               </Text>
             </View>
           </View>
