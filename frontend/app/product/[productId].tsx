@@ -110,8 +110,8 @@ export default function ProductDetailScreen() {
 
   // Check if user is involved in the contract (seller or buyer)
   const isUserInvolved = user && (
-    contract.seller.id === user.id || 
-    (contract.buyer && contract.buyer.id === user.id)
+    String(contract.seller.id) === user.id || 
+    (contract.buyer && String(contract.buyer.id) === user.id)
   );
 
   // Show tracking button if user is involved and contract is not in DRAFT

@@ -347,8 +347,8 @@ export default function ContractTrackingScreen() {
   }
 
   // Determine user role
-  const isSeller = user && contract.seller.id === user.id;
-  const isBuyer = user && contract.buyer && contract.buyer.id === user.id;
+  const isSeller = user && String(contract.seller.id) === user.id;
+  const isBuyer = user && contract.buyer && String(contract.buyer.id) === user.id;
   
   // Button visibility logic
   const canMakePayment = isBuyer && contract.status === 'AWAITING_PAYMENT';

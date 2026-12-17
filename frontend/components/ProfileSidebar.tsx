@@ -156,13 +156,11 @@ export default function ProfileSidebar({ visible, onClose }: ProfileSidebarProps
           <View className="items-center">
             <View className="w-20 h-20 rounded-full bg-primary items-center justify-center mb-3">
               <Text className="text-white text-3xl font-bold">
-                {user.first_name?.[0] || user.username[0].toUpperCase()}
+                {(user.full_name || user.email)[0].toUpperCase()}
               </Text>
             </View>
             <Text className="text-xl font-bold text-gray-900 mb-1">
-              {user.first_name && user.last_name
-                ? `${user.first_name} ${user.last_name}`
-                : user.username}
+              {user.full_name || user.email}
             </Text>
             <Text className="text-sm text-gray-600 mb-3">{user.email}</Text>
             {getKYCBadge()}

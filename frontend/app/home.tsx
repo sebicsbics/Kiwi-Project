@@ -292,7 +292,7 @@ export default function Home() {
                 >
                   <CircleUser size={28} color="#FFFFFF" strokeWidth={2} />
                   <Text className="text-white font-semibold text-base">
-                    {user?.username || 'Usuario'}
+                    {user?.full_name || 'Usuario'}
                   </Text>
                 </Pressable>
 

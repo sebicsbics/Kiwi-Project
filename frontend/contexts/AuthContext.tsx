@@ -1,95 +1,63 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
-import { authService, type User, type LoginData, type RegisterData } from '@/services/auth';
-import { storage } from '@/utils/storage';
+import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
+import { authService, type User } from '@/services/auth';
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (data: LoginData) => Promise<void>;
-  register: (data: RegisterData) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Available immediately from the session, so a failed/slow profile fetch never blocks or logs out.
+function baseUser(u: SupabaseUser): User {
+  const meta = u.user_metadata ?? {};
+  return {
+    id: u.id,
+    email: u.email ?? '',
+    full_name: meta.full_name ?? null,
+    phone: meta.phone ?? null,
+    ci_number: null,
+    kyc_status: 'not_submitted',
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Check for existing session on mount
-  useEffect(() => {
-    checkAuth();
+  const loadProfile = useCallback(async (id: string) => {
+    try {
+      const profile = await authService.getProfile(id);
+      setUser((prev) => (prev && prev.id === id ? { ...prev, ...profile } : prev));
+    } catch (error) {
+      console.warn('No se pudo cargar el perfil:', error);
+    }
   }, []);
 
-  const checkAuth = async () => {
-    try {
-      const accessToken = await storage.getAccessToken();
-      const savedUser = await storage.getUser();
-
-      if (accessToken && savedUser) {
-        setUser(savedUser);
-      }
-    } catch (error) {
-      console.error('Error checking auth:', error);
-    } finally {
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // Never await supabase calls in this callback (it holds the auth lock: deadlock). Defer instead.
+      setUser((prev) => (session ? (prev?.id === session.user.id ? prev : baseUser(session.user)) : null));
       setIsLoading(false);
-    }
-  };
-
-  const login = async (data: LoginData) => {
-    try {
-      const response = await authService.login(data);
-      
-      // Save tokens and user
-      await storage.setTokens(response.tokens.access, response.tokens.refresh);
-      await storage.setUser(response.user);
-      
-      setUser(response.user);
-    } catch (error) {
-      throw error;
-    }
-  };
-
-  const register = async (data: RegisterData) => {
-    try {
-      const response = await authService.register(data);
-      
-      // Save tokens and user
-      await storage.setTokens(response.tokens.access, response.tokens.refresh);
-      await storage.setUser(response.user);
-      
-      setUser(response.user);
-    } catch (error) {
-      throw error;
-    }
-  };
-
-  const logout = async () => {
-    try {
-      await storage.clearAll();
-      setUser(null);
-    } catch (error) {
-      console.error('Error logging out:', error);
-      throw error;
-    }
-  };
-
-  const refreshUser = async () => {
-    try {
-      const accessToken = await storage.getAccessToken();
-      if (accessToken) {
-        const userData = await authService.getUser(accessToken);
-        await storage.setUser(userData);
-        setUser(userData);
+      if (session && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
+        setTimeout(() => loadProfile(session.user.id), 0);
       }
-    } catch (error) {
-      console.error('Error refreshing user:', error);
-      // If refresh fails, logout
-      await logout();
-    }
-  };
+    });
+    return () => data.subscription.unsubscribe();
+  }, [loadProfile]);
+
+  const logout = useCallback(async () => {
+    await authService.signOut();
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    if (user) await loadProfile(user.id);
+  }, [user, loadProfile]);
 
   return (
     <AuthContext.Provider
@@ -97,8 +65,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         isLoading,
         isAuthenticated: !!user,
-        login,
-        register,
         logout,
         refreshUser,
       }}
