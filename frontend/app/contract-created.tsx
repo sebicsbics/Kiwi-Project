@@ -1,29 +1,23 @@
 import { ScrollView, Share, View } from 'react-native';
-import { useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
-import * as Clipboard from 'expo-clipboard';
 import { Button, SeedMark, Text } from '@/components/ui';
+import { useCopy } from '@/lib/useCopy';
 import colors from '@/theme/colors.json';
 
 export default function ContractCreatedScreen() {
   const params = useLocalSearchParams();
   const { contractId, accessCode } = params;
   const { top, bottom } = useSafeAreaInsets();
-  const [copied, setCopied] = useState(false);
-
-  const handleCopyCode = async () => {
-    await Clipboard.setStringAsync(accessCode as string);
-    setCopied(true);
-  };
+  const { copied, copy } = useCopy();
 
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Compra este producto en Kiwi con los fondos protegidos.\n\nCódigo: ${accessCode}`,
+        message: `Compra este producto en Kiwi con custodia simulada (demo, sin dinero real).\n\nCódigo: ${accessCode}`,
         title: 'Compartir producto',
       });
     } catch (error) {
@@ -53,7 +47,7 @@ export default function ContractCreatedScreen() {
           <View className="my-5 h-px w-full bg-line" />
           <Text className="text-sm text-muted">Código de acceso</Text>
           <Text selectable numberOfLines={1} adjustsFontSizeToFit className="mt-1 font-display text-2xl tracking-widest text-ink">{accessCode}</Text>
-          <Button variant="outline" icon={copied ? Check : Copy} onPress={handleCopyCode} className="mt-5 w-full">
+          <Button variant="outline" icon={copied ? Check : Copy} onPress={() => copy(accessCode as string)} className="mt-5 w-full">
             {copied ? 'Código copiado' : 'Copiar código'}
           </Button>
         </View>

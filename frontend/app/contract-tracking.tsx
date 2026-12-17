@@ -275,7 +275,7 @@ export default function ContractTrackingScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           className="flex-1 items-center justify-center bg-ink/60 px-5"
         >
-          <View className="w-full max-w-lg rounded-[32px] bg-white p-6">
+          <ScrollView className="max-h-full w-full max-w-lg grow-0 rounded-[32px] bg-white" contentContainerClassName="p-6" keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="header" className="mb-4 font-display text-xl text-ink">Reportar un problema</Text>
             <Input
               label="¿Qué ocurrió?"
@@ -292,7 +292,7 @@ export default function ContractTrackingScreen() {
               <Button variant="danger" onPress={submitDispute}>Abrir disputa</Button>
               <Button variant="outline" onPress={() => setDisputeOpen(false)}>Cancelar</Button>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </View>

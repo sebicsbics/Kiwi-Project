@@ -229,7 +229,7 @@ export default function KYCVerification() {
             {status === 'rejected' && (
               <Note tone="danger" icon={TriangleAlert} title="Tu verificación anterior fue rechazada">
                 {latest?.rejection_reason
-                  ? `${latest.rejection_reason}. Puedes enviar tus documentos de nuevo.`
+                  ? `${latest.rejection_reason.replace(/\.\s*$/, '')}. Puedes enviar tus documentos de nuevo.`
                   : 'Puedes enviar tus documentos de nuevo.'}
               </Note>
             )}

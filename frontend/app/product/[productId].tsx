@@ -3,8 +3,9 @@ import { useState, useCallback } from 'react';
 import { ArrowLeft, Check, CloudOff, Copy, Package } from 'lucide-react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Clipboard from 'expo-clipboard';
+import { StatusBar } from 'expo-status-bar';
 import { ActionBar, Button, Card, IconButton, ScreenHeader, StageBar, StateView, StatusBadge, Text } from '@/components/ui';
+import { useCopy } from '@/lib/useCopy';
 import { getContract, photoUrl, ContractServiceError, type Contract } from '@/services/contracts';
 import { formatBOB } from '@/utils/money';
 import { timeAgo } from '@/utils/dates';
@@ -25,7 +26,7 @@ export default function ProductDetailScreen() {
   const { width } = useWindowDimensions();
   const { top } = useSafeAreaInsets();
   const [photo, setPhoto] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
   const [loaded, setLoaded] = useState<Contract | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Never render a contract that belongs to another productId.
@@ -69,6 +70,7 @@ export default function ProductDetailScreen() {
 
   return (
     <View className="flex-1 bg-surface">
+      <StatusBar style="dark" />
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="h-80 bg-line">
           {contract.photos.length === 0 ? (
@@ -121,7 +123,7 @@ export default function ProductDetailScreen() {
               <IconButton
                 icon={copied ? Check : Copy}
                 label={copied ? 'Código copiado' : 'Copiar código'}
-                onPress={() => Clipboard.setStringAsync(shownCode).then(() => setCopied(true))}
+                onPress={() => copy(shownCode)}
               />
             </View>
           )}
